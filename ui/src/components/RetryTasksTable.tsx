@@ -25,6 +25,7 @@ import {
   runRetryTaskAsync,
 } from "../actions/tasksActions";
 import TasksTable, { RowProps, useRowStyles } from "./TasksTable";
+import { HeaderFilter } from "../api";
 import { taskDetailsPath } from "../paths";
 import { AppState } from "../store";
 import { TableColumn } from "../types/table";
@@ -35,6 +36,7 @@ function mapStateToProps(state: AppState) {
   return {
     loading: state.tasks.retryTasks.loading,
     error: state.tasks.retryTasks.error,
+    matchCount: state.tasks.retryTasks.matchCount,
     tasks: state.tasks.retryTasks.data,
     batchActionPending: state.tasks.retryTasks.batchActionPending,
     allActionPending: state.tasks.retryTasks.allActionPending,
@@ -63,6 +65,7 @@ type ReduxProps = ConnectedProps<typeof connector>;
 
 interface Props {
   queue: string; // name of the queue.
+  headerFilter?: HeaderFilter;
   totalTaskCount: number; // totoal number of scheduled tasks.
 }
 

@@ -1,4 +1,11 @@
-import React, { useState, useCallback } from "react";
+import React, {
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
+import axios from "axios";
 import { makeStyles } from "@material-ui/core/styles";
 import Table from "@material-ui/core/Table";
 import TableBody from "@material-ui/core/TableBody";
@@ -25,7 +32,7 @@ import TableActions from "./TableActions";
 import { usePolling } from "../hooks";
 import { TaskInfoExtended } from "../reducers/tasksReducer";
 import { TableColumn } from "../types/table";
-import { exportAllTasksCSV, PaginationOptions } from "../api";
+import { exportAllTasksCSV, HeaderFilter, ListTasksOptions } from "../api";
 import { TaskState } from "../types/taskState";
 import { downloadTasksCSV } from "../utils/csv";
 
@@ -47,7 +54,9 @@ const useStyles = makeStyles((theme) => ({
 
 interface Props {
   queue: string; // name of the queue.
-  totalTaskCount: number; // totoal number of tasks in the given state.
+  totalTaskCount: number;
+  matchCount?: number;
+  headerFilter?: HeaderFilter;
   taskState: TaskState;
   loading: boolean;
   error: string;
@@ -59,7 +68,7 @@ interface Props {
   columns: TableColumn[];
 
   // actions
-  listTasks: (qname: string, pgn: PaginationOptions) => void;
+  listTasks: (qname: string, options: ListTasksOptions) => Promise<void>;
   batchDeleteTasks?: (qname: string, taskIds: string[]) => Promise<void>;
   batchRunTasks?: (qname: string, taskIds: string[]) => Promise<void>;
   batchArchiveTasks?: (qname: string, taskIds: string[]) => Promise<void>;
@@ -78,9 +87,11 @@ interface Props {
 }
 
 export default function TasksTable(props: Props) {
-  const { pollInterval, listTasks, queue, pageSize, taskState } = props;
+  const { pollInterval, listTasks, queue, pageSize, taskState, headerFilter } = props;
   const classes = useStyles();
-  const [page, setPage] = useState(0);
+  const [pagination, setPagination] = useState({ page: 0, headerFilter });
+  const page = pagination.headerFilter === headerFilter ? pagination.page : 0;
+  const setPage = (page: number) => setPagination({ page, headerFilter });
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeTaskId, setActiveTaskId] = useState<string>("");
   const [exportAllPending, setExportAllPending] = useState(false);
@@ -90,6 +101,9 @@ export default function TasksTable(props: Props) {
     newPage: number
   ) => {
     setPage(newPage);
+    if (headerFilter) {
+      setSelectedIds([]);
+    }
   };
 
   const handleRowsPerPageChange = (
@@ -97,6 +111,9 @@ export default function TasksTable(props: Props) {
   ) => {
     props.taskRowsPerPageChange(parseInt(event.target.value, 10));
     setPage(0);
+    if (headerFilter) {
+      setSelectedIds([]);
+    }
   };
 
   const handleSelectAllClick = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -220,12 +237,62 @@ export default function TasksTable(props: Props) {
     });
   }
 
-  const fetchData = useCallback(() => {
-    const pageOpts = { page: page + 1, size: pageSize };
-    listTasks(queue, pageOpts);
-  }, [page, pageSize, queue, listTasks]);
+  const request = useMemo(
+    () => ({ page: page + 1, size: pageSize, headerFilter, queue, listTasks }),
+    [page, pageSize, headerFilter, queue, listTasks]
+  );
+  const [loadedRequest, setLoadedRequest] = useState<typeof request>();
+  const inFlight = useRef<AbortSignal>();
+
+  const fetchData = useCallback(
+    async (signal: AbortSignal) => {
+      if (inFlight.current === signal) {
+        return;
+      }
+      inFlight.current = signal;
+      const { queue, listTasks, ...options } = request;
+      const { token, cancel } = axios.CancelToken.source();
+      const abort = () => cancel();
+      signal.addEventListener("abort", abort);
+      try {
+        await listTasks(queue, { ...options, cancelToken: token });
+        if (!signal.aborted) {
+          setLoadedRequest(request);
+        }
+      } finally {
+        signal.removeEventListener("abort", abort);
+        if (inFlight.current === signal) {
+          inFlight.current = undefined;
+        }
+      }
+    },
+    [request]
+  );
 
   usePolling(fetchData, pollInterval);
+
+  useEffect(() => {
+    setPagination({ page: 0, headerFilter });
+    setSelectedIds([]);
+  }, [headerFilter]);
+
+  const taskCount = headerFilter ? props.matchCount ?? 0 : props.totalTaskCount;
+  const lastPage = Math.max(0, Math.ceil(taskCount / pageSize) - 1);
+  const loaded = loadedRequest === request;
+  useEffect(() => {
+    if (headerFilter && loaded && !props.error && page > lastPage) {
+      setPagination({ page: lastPage, headerFilter });
+      setSelectedIds([]);
+    }
+  }, [headerFilter, loaded, props.error, page, lastPage]);
+
+  if (!loaded || (headerFilter && !props.error && page > lastPage)) {
+    return (
+      <Alert severity="info" className={classes.alert}>
+        {headerFilter ? "Searching task headers…" : "Loading tasks…"}
+      </Alert>
+    );
+  }
 
   if (props.error.length > 0) {
     return (
@@ -239,7 +306,9 @@ export default function TasksTable(props: Props) {
     return (
       <Alert severity="info" className={classes.alert}>
         <AlertTitle>Info</AlertTitle>
-        {props.taskState === "aggregating" ? (
+        {headerFilter ? (
+          <div>No tasks match the header filter.</div>
+        ) : props.taskState === "aggregating" ? (
           <div>Selected group is empty.</div>
         ) : (
           <div>No {props.taskState} tasks at this time.</div>
@@ -256,7 +325,7 @@ export default function TasksTable(props: Props) {
         <TableActions
           showIconButtons={numSelected > 0}
           iconButtonActions={batchActions}
-          menuItemActions={allActions}
+          menuItemActions={headerFilter ? [] : allActions}
         />
       )}
       <TableContainer component={Paper}>
@@ -338,7 +407,7 @@ export default function TasksTable(props: Props) {
               <TablePagination
                 rowsPerPageOptions={rowsPerPageOptions}
                 colSpan={props.columns.length + 1}
-                count={props.totalTaskCount}
+                count={taskCount}
                 rowsPerPage={pageSize}
                 page={page}
                 SelectProps={{

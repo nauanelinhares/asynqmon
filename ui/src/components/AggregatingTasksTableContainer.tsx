@@ -4,7 +4,7 @@ import AlertTitle from "@material-ui/lab/AlertTitle";
 import React, { useCallback, useState } from "react";
 import { connect, ConnectedProps } from "react-redux";
 import { listGroupsAsync } from "../actions/groupsActions";
-import { GroupInfo } from "../api";
+import { GroupInfo, HeaderFilter } from "../api";
 import { usePolling } from "../hooks";
 import { AppState } from "../store";
 import AggregatingTasksTable from "./AggregatingTasksTable";
@@ -39,6 +39,7 @@ const connector = connect(mapStateToProps, mapDispatchToProps);
 
 interface Props {
   queue: string;
+  headerFilter?: HeaderFilter;
 }
 
 function AggregatingTasksTableContainer(
@@ -83,6 +84,8 @@ function AggregatingTasksTableContainer(
       </div>
       {selectedGroup !== null ? (
         <AggregatingTasksTable
+          key={selectedGroup.group}
+          headerFilter={props.headerFilter}
           queue={props.queue}
           totalTaskCount={selectedGroup.size}
           selectedGroup={selectedGroup.group}

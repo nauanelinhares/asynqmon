@@ -35,7 +35,7 @@ import {
   listScheduledTasks,
   listCompletedTasks,
   listAggregatingTasks,
-  PaginationOptions,
+  ListTasksOptions,
   runAllArchivedTasks,
   runAllRetryTasks,
   runAllScheduledTasks,
@@ -1427,16 +1427,22 @@ export type TasksActionTypes =
   | ArchiveAggregatingTaskSuccessAction
   | ArchiveAggregatingTaskErrorAction;
 
-export function getTaskInfoAsync(qname: string, id: string) {
+export function getTaskInfoAsync(qname: string, id: string, signal?: AbortSignal) {
   return async (dispatch: Dispatch<TasksActionTypes>) => {
     dispatch({ type: GET_TASK_INFO_BEGIN });
     try {
       const response = await getTaskInfo(qname, id);
+      if (signal?.aborted) {
+        return;
+      }
       dispatch({
         type: GET_TASK_INFO_SUCCESS,
         payload: response,
       });
     } catch (error) {
+      if (signal?.aborted) {
+        return;
+      }
       console.error("getTaskInfoAsync: ", toErrorStringWithHttpStatus(error));
       dispatch({
         type: GET_TASK_INFO_ERROR,
@@ -1448,18 +1454,22 @@ export function getTaskInfoAsync(qname: string, id: string) {
 
 export function listActiveTasksAsync(
   qname: string,
-  pageOpts?: PaginationOptions
+  pageOpts?: ListTasksOptions
 ) {
   return async (dispatch: Dispatch<TasksActionTypes>) => {
     dispatch({ type: LIST_ACTIVE_TASKS_BEGIN, queue: qname });
     try {
       const response = await listActiveTasks(qname, pageOpts);
+      pageOpts?.cancelToken?.throwIfRequested();
       dispatch({
         type: LIST_ACTIVE_TASKS_SUCCESS,
         queue: qname,
         payload: response,
       });
     } catch (error) {
+      if (pageOpts?.cancelToken?.reason) {
+        return;
+      }
       console.error(
         "listActiveTasksAsync: ",
         toErrorStringWithHttpStatus(error)
@@ -1475,18 +1485,22 @@ export function listActiveTasksAsync(
 
 export function listPendingTasksAsync(
   qname: string,
-  pageOpts?: PaginationOptions
+  pageOpts?: ListTasksOptions
 ) {
   return async (dispatch: Dispatch<TasksActionTypes>) => {
     dispatch({ type: LIST_PENDING_TASKS_BEGIN, queue: qname });
     try {
       const response = await listPendingTasks(qname, pageOpts);
+      pageOpts?.cancelToken?.throwIfRequested();
       dispatch({
         type: LIST_PENDING_TASKS_SUCCESS,
         queue: qname,
         payload: response,
       });
     } catch (error) {
+      if (pageOpts?.cancelToken?.reason) {
+        return;
+      }
       console.error(
         "listPendingTasksAsync: ",
         toErrorStringWithHttpStatus(error)
@@ -1502,18 +1516,22 @@ export function listPendingTasksAsync(
 
 export function listScheduledTasksAsync(
   qname: string,
-  pageOpts?: PaginationOptions
+  pageOpts?: ListTasksOptions
 ) {
   return async (dispatch: Dispatch<TasksActionTypes>) => {
     dispatch({ type: LIST_SCHEDULED_TASKS_BEGIN, queue: qname });
     try {
       const response = await listScheduledTasks(qname, pageOpts);
+      pageOpts?.cancelToken?.throwIfRequested();
       dispatch({
         type: LIST_SCHEDULED_TASKS_SUCCESS,
         queue: qname,
         payload: response,
       });
     } catch (error) {
+      if (pageOpts?.cancelToken?.reason) {
+        return;
+      }
       console.error(
         "listScheduledTasksAsync: ",
         toErrorStringWithHttpStatus(error)
@@ -1529,18 +1547,22 @@ export function listScheduledTasksAsync(
 
 export function listRetryTasksAsync(
   qname: string,
-  pageOpts?: PaginationOptions
+  pageOpts?: ListTasksOptions
 ) {
   return async (dispatch: Dispatch<TasksActionTypes>) => {
     dispatch({ type: LIST_RETRY_TASKS_BEGIN, queue: qname });
     try {
       const response = await listRetryTasks(qname, pageOpts);
+      pageOpts?.cancelToken?.throwIfRequested();
       dispatch({
         type: LIST_RETRY_TASKS_SUCCESS,
         queue: qname,
         payload: response,
       });
     } catch (error) {
+      if (pageOpts?.cancelToken?.reason) {
+        return;
+      }
       console.error(
         "listRetryTasksAsync: ",
         toErrorStringWithHttpStatus(error)
@@ -1556,18 +1578,22 @@ export function listRetryTasksAsync(
 
 export function listArchivedTasksAsync(
   qname: string,
-  pageOpts?: PaginationOptions
+  pageOpts?: ListTasksOptions
 ) {
   return async (dispatch: Dispatch<TasksActionTypes>) => {
     dispatch({ type: LIST_ARCHIVED_TASKS_BEGIN, queue: qname });
     try {
       const response = await listArchivedTasks(qname, pageOpts);
+      pageOpts?.cancelToken?.throwIfRequested();
       dispatch({
         type: LIST_ARCHIVED_TASKS_SUCCESS,
         queue: qname,
         payload: response,
       });
     } catch (error) {
+      if (pageOpts?.cancelToken?.reason) {
+        return;
+      }
       console.error(
         "listArchivedTasksAsync: ",
         toErrorStringWithHttpStatus(error)
@@ -1583,18 +1609,22 @@ export function listArchivedTasksAsync(
 
 export function listCompletedTasksAsync(
   qname: string,
-  pageOpts?: PaginationOptions
+  pageOpts?: ListTasksOptions
 ) {
   return async (dispatch: Dispatch<TasksActionTypes>) => {
     try {
       dispatch({ type: LIST_COMPLETED_TASKS_BEGIN, queue: qname });
       const response = await listCompletedTasks(qname, pageOpts);
+      pageOpts?.cancelToken?.throwIfRequested();
       dispatch({
         type: LIST_COMPLETED_TASKS_SUCCESS,
         queue: qname,
         payload: response,
       });
     } catch (error) {
+      if (pageOpts?.cancelToken?.reason) {
+        return;
+      }
       console.error(
         "listCompletedTasksAsync: ",
         toErrorStringWithHttpStatus(error)
@@ -1611,7 +1641,7 @@ export function listCompletedTasksAsync(
 export function listAggregatingTasksAsync(
   qname: string,
   gname: string,
-  pageOpts?: PaginationOptions
+  pageOpts?: ListTasksOptions
 ) {
   return async (dispatch: Dispatch<TasksActionTypes>) => {
     try {
@@ -1621,6 +1651,7 @@ export function listAggregatingTasksAsync(
         group: gname,
       });
       const response = await listAggregatingTasks(qname, gname, pageOpts);
+      pageOpts?.cancelToken?.throwIfRequested();
       dispatch({
         type: LIST_AGGREGATING_TASKS_SUCCESS,
         queue: qname,
@@ -1628,6 +1659,9 @@ export function listAggregatingTasksAsync(
         payload: response,
       });
     } catch (error) {
+      if (pageOpts?.cancelToken?.reason) {
+        return;
+      }
       console.error(
         "listAggregatingTasksAsync: ",
         toErrorStringWithHttpStatus(error)

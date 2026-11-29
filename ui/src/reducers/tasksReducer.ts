@@ -185,6 +185,7 @@ interface TasksState {
     allActionPending: boolean;
     error: string;
     data: TaskInfoExtended[];
+    matchCount?: number;
   };
   pendingTasks: {
     loading: boolean;
@@ -192,6 +193,7 @@ interface TasksState {
     allActionPending: boolean;
     error: string;
     data: TaskInfoExtended[];
+    matchCount?: number;
   };
   scheduledTasks: {
     loading: boolean;
@@ -199,6 +201,7 @@ interface TasksState {
     allActionPending: boolean;
     error: string;
     data: TaskInfoExtended[];
+    matchCount?: number;
   };
   retryTasks: {
     loading: boolean;
@@ -206,6 +209,7 @@ interface TasksState {
     allActionPending: boolean;
     error: string;
     data: TaskInfoExtended[];
+    matchCount?: number;
   };
   archivedTasks: {
     loading: boolean;
@@ -213,6 +217,7 @@ interface TasksState {
     allActionPending: boolean;
     error: string;
     data: TaskInfoExtended[];
+    matchCount?: number;
   };
   completedTasks: {
     loading: boolean;
@@ -220,6 +225,7 @@ interface TasksState {
     allActionPending: boolean;
     error: string;
     data: TaskInfoExtended[];
+    matchCount?: number;
   };
   aggregatingTasks: {
     group: string;
@@ -228,6 +234,7 @@ interface TasksState {
     allActionPending: boolean;
     error: string;
     data: TaskInfoExtended[];
+    matchCount?: number;
   };
   taskInfo: {
     loading: boolean;
@@ -345,6 +352,7 @@ function tasksReducer(
           ...state.activeTasks,
           loading: false,
           error: "",
+          matchCount: action.payload.match_count,
           data: action.payload.tasks.map((task) => ({
             ...task,
             canceling: false,
@@ -380,6 +388,7 @@ function tasksReducer(
           ...state.pendingTasks,
           loading: false,
           error: "",
+          matchCount: action.payload.match_count,
           data: action.payload.tasks.map((task) => ({
             ...task,
             requestPending: false,
@@ -414,6 +423,7 @@ function tasksReducer(
           ...state.scheduledTasks,
           loading: false,
           error: "",
+          matchCount: action.payload.match_count,
           data: action.payload.tasks.map((task) => ({
             ...task,
             requestPending: false,
@@ -448,6 +458,7 @@ function tasksReducer(
           ...state.retryTasks,
           loading: false,
           error: "",
+          matchCount: action.payload.match_count,
           data: action.payload.tasks.map((task) => ({
             ...task,
             requestPending: false,
@@ -482,6 +493,7 @@ function tasksReducer(
           ...state.archivedTasks,
           loading: false,
           error: "",
+          matchCount: action.payload.match_count,
           data: action.payload.tasks.map((task) => ({
             ...task,
             requestPending: false,
@@ -516,6 +528,7 @@ function tasksReducer(
           ...state.completedTasks,
           loading: false,
           error: "",
+          matchCount: action.payload.match_count,
           data: action.payload.tasks.map((task) => ({
             ...task,
             requestPending: false,
@@ -552,6 +565,7 @@ function tasksReducer(
           group: action.group,
           loading: false,
           error: "",
+          matchCount: action.payload.match_count,
           data: action.payload.tasks.map((task) => ({
             ...task,
             requestPending: false,

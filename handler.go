@@ -137,12 +137,12 @@ func muxRouter(opts Options, reg *connectionRegistry) *mux.Router {
 	api.HandleFunc("/queue_stats", adaptInspector(newListQueueStatsHandlerFunc)).Methods("GET")
 
 	// Task endpoints.
-	api.HandleFunc("/queues/{qname}/active_tasks", adaptInspectorPayload(newListActiveTasksHandlerFunc, payloadFmt)).Methods("GET")
+	registerTaskListRoute(api, "/queues/{qname}/active_tasks", adaptInspectorPayload(newListActiveTasksHandlerFunc, payloadFmt))
 	api.HandleFunc("/queues/{qname}/active_tasks/{task_id}:cancel", adaptInspector(newCancelActiveTaskHandlerFunc)).Methods("POST")
 	api.HandleFunc("/queues/{qname}/active_tasks:cancel_all", adaptInspector(newCancelAllActiveTasksHandlerFunc)).Methods("POST")
 	api.HandleFunc("/queues/{qname}/active_tasks:batch_cancel", adaptInspector(newBatchCancelActiveTasksHandlerFunc)).Methods("POST")
 
-	api.HandleFunc("/queues/{qname}/pending_tasks", adaptInspectorPayload(newListPendingTasksHandlerFunc, payloadFmt)).Methods("GET")
+	registerTaskListRoute(api, "/queues/{qname}/pending_tasks", adaptInspectorPayload(newListPendingTasksHandlerFunc, payloadFmt))
 	api.HandleFunc("/queues/{qname}/pending_tasks/{task_id}", adaptInspector(newDeleteTaskHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/pending_tasks:delete_all", adaptInspector(newDeleteAllPendingTasksHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/pending_tasks:batch_delete", adaptInspector(newBatchDeleteTasksHandlerFunc)).Methods("POST")
@@ -150,7 +150,7 @@ func muxRouter(opts Options, reg *connectionRegistry) *mux.Router {
 	api.HandleFunc("/queues/{qname}/pending_tasks:archive_all", adaptInspector(newArchiveAllPendingTasksHandlerFunc)).Methods("POST")
 	api.HandleFunc("/queues/{qname}/pending_tasks:batch_archive", adaptInspector(newBatchArchiveTasksHandlerFunc)).Methods("POST")
 
-	api.HandleFunc("/queues/{qname}/scheduled_tasks", adaptInspectorPayload(newListScheduledTasksHandlerFunc, payloadFmt)).Methods("GET")
+	registerTaskListRoute(api, "/queues/{qname}/scheduled_tasks", adaptInspectorPayload(newListScheduledTasksHandlerFunc, payloadFmt))
 	api.HandleFunc("/queues/{qname}/scheduled_tasks/{task_id}", adaptInspector(newDeleteTaskHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/scheduled_tasks:delete_all", adaptInspector(newDeleteAllScheduledTasksHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/scheduled_tasks:batch_delete", adaptInspector(newBatchDeleteTasksHandlerFunc)).Methods("POST")
@@ -161,7 +161,7 @@ func muxRouter(opts Options, reg *connectionRegistry) *mux.Router {
 	api.HandleFunc("/queues/{qname}/scheduled_tasks:archive_all", adaptInspector(newArchiveAllScheduledTasksHandlerFunc)).Methods("POST")
 	api.HandleFunc("/queues/{qname}/scheduled_tasks:batch_archive", adaptInspector(newBatchArchiveTasksHandlerFunc)).Methods("POST")
 
-	api.HandleFunc("/queues/{qname}/retry_tasks", adaptInspectorPayload(newListRetryTasksHandlerFunc, payloadFmt)).Methods("GET")
+	registerTaskListRoute(api, "/queues/{qname}/retry_tasks", adaptInspectorPayload(newListRetryTasksHandlerFunc, payloadFmt))
 	api.HandleFunc("/queues/{qname}/retry_tasks/{task_id}", adaptInspector(newDeleteTaskHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/retry_tasks:delete_all", adaptInspector(newDeleteAllRetryTasksHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/retry_tasks:batch_delete", adaptInspector(newBatchDeleteTasksHandlerFunc)).Methods("POST")
@@ -172,7 +172,7 @@ func muxRouter(opts Options, reg *connectionRegistry) *mux.Router {
 	api.HandleFunc("/queues/{qname}/retry_tasks:archive_all", adaptInspector(newArchiveAllRetryTasksHandlerFunc)).Methods("POST")
 	api.HandleFunc("/queues/{qname}/retry_tasks:batch_archive", adaptInspector(newBatchArchiveTasksHandlerFunc)).Methods("POST")
 
-	api.HandleFunc("/queues/{qname}/archived_tasks", adaptInspectorPayload(newListArchivedTasksHandlerFunc, payloadFmt)).Methods("GET")
+	registerTaskListRoute(api, "/queues/{qname}/archived_tasks", adaptInspectorPayload(newListArchivedTasksHandlerFunc, payloadFmt))
 	api.HandleFunc("/queues/{qname}/archived_tasks/{task_id}", adaptInspector(newDeleteTaskHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/archived_tasks:delete_all", adaptInspector(newDeleteAllArchivedTasksHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/archived_tasks:batch_delete", adaptInspector(newBatchDeleteTasksHandlerFunc)).Methods("POST")
@@ -180,14 +180,14 @@ func muxRouter(opts Options, reg *connectionRegistry) *mux.Router {
 	api.HandleFunc("/queues/{qname}/archived_tasks:run_all", adaptInspector(newRunAllArchivedTasksHandlerFunc)).Methods("POST")
 	api.HandleFunc("/queues/{qname}/archived_tasks:batch_run", adaptInspector(newBatchRunTasksHandlerFunc)).Methods("POST")
 
-	api.HandleFunc("/queues/{qname}/completed_tasks", adaptInspectorPayloadResult(newListCompletedTasksHandlerFunc, payloadFmt, resultFmt)).Methods("GET")
+	registerTaskListRoute(api, "/queues/{qname}/completed_tasks", adaptInspectorPayloadResult(newListCompletedTasksHandlerFunc, payloadFmt, resultFmt))
 	api.HandleFunc("/queues/{qname}/completed_tasks/{task_id}", adaptInspector(newDeleteTaskHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/completed_tasks:delete_all", adaptInspector(newDeleteAllCompletedTasksHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/completed_tasks:batch_delete", adaptInspector(newBatchDeleteTasksHandlerFunc)).Methods("POST")
 
 	api.HandleFunc("/queues/{qname}/tasks:export", adaptInspectorPayloadResult(newExportTasksHandlerFunc, payloadFmt, resultFmt)).Methods("GET")
 
-	api.HandleFunc("/queues/{qname}/groups/{gname}/aggregating_tasks", adaptInspectorPayload(newListAggregatingTasksHandlerFunc, payloadFmt)).Methods("GET")
+	registerTaskListRoute(api, "/queues/{qname}/groups/{gname}/aggregating_tasks", adaptInspectorPayload(newListAggregatingTasksHandlerFunc, payloadFmt))
 	api.HandleFunc("/queues/{qname}/groups/{gname}/aggregating_tasks/{task_id}", adaptInspector(newDeleteTaskHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/groups/{gname}/aggregating_tasks:delete_all", adaptInspector(newDeleteAllAggregatingTasksHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}/groups/{gname}/aggregating_tasks:batch_delete", adaptInspector(newBatchDeleteTasksHandlerFunc)).Methods("POST")
@@ -235,10 +235,18 @@ func muxRouter(opts Options, reg *connectionRegistry) *mux.Router {
 	return router
 }
 
-// restrictToReadOnly is a middleware function to restrict users to perform only GET requests.
+const taskListRoutePrefix = "task-list:"
+
+func registerTaskListRoute(api *mux.Router, path string, handler http.HandlerFunc) {
+	api.HandleFunc(path, handler).Methods(http.MethodGet, http.MethodPost).Name(taskListRoutePrefix + path)
+}
+
+// restrictToReadOnly allows GET requests and task searches.
 func restrictToReadOnly(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" && r.Method != "" {
+		route := mux.CurrentRoute(r)
+		taskSearch := r.Method == http.MethodPost && route != nil && strings.HasPrefix(route.GetName(), taskListRoutePrefix)
+		if r.Method != http.MethodGet && r.Method != "" && !taskSearch {
 			http.Error(w, fmt.Sprintf("API Server is running in read-only mode: %s request is not allowed", r.Method), http.StatusMethodNotAllowed)
 			return
 		}

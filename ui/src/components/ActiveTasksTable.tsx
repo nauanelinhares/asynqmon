@@ -16,6 +16,7 @@ import {
   cancelAllActiveTasksAsync,
   listActiveTasksAsync,
 } from "../actions/tasksActions";
+import { HeaderFilter } from "../api";
 import { taskDetailsPath } from "../paths";
 import { AppState } from "../store";
 import { TableColumn } from "../types/table";
@@ -27,6 +28,7 @@ function mapStateToProps(state: AppState) {
   return {
     loading: state.tasks.activeTasks.loading,
     error: state.tasks.activeTasks.error,
+    matchCount: state.tasks.activeTasks.matchCount,
     tasks: state.tasks.activeTasks.data,
     batchActionPending: state.tasks.activeTasks.batchActionPending,
     allActionPending: state.tasks.activeTasks.allActionPending,
@@ -59,6 +61,7 @@ type ReduxProps = ConnectedProps<typeof connector>;
 
 interface Props {
   queue: string; // name of the queue
+  headerFilter?: HeaderFilter;
   totalTaskCount: number; // total number of active tasks
 }
 

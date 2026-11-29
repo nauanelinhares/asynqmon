@@ -20,6 +20,7 @@ import {
   runAllArchivedTasksAsync,
   runArchivedTaskAsync,
 } from "../actions/tasksActions";
+import { HeaderFilter } from "../api";
 import { taskDetailsPath } from "../paths";
 import { AppState } from "../store";
 import { TableColumn } from "../types/table";
@@ -31,6 +32,7 @@ function mapStateToProps(state: AppState) {
   return {
     loading: state.tasks.archivedTasks.loading,
     error: state.tasks.archivedTasks.error,
+    matchCount: state.tasks.archivedTasks.matchCount,
     tasks: state.tasks.archivedTasks.data,
     batchActionPending: state.tasks.archivedTasks.batchActionPending,
     allActionPending: state.tasks.archivedTasks.allActionPending,
@@ -56,6 +58,7 @@ type ReduxProps = ConnectedProps<typeof connector>;
 
 interface Props {
   queue: string; // name of the queue.
+  headerFilter?: HeaderFilter;
   totalTaskCount: number; // totoal number of archived tasks.
 }
 

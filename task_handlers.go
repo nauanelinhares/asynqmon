@@ -20,25 +20,24 @@ import (
 // ****************************************************************************
 
 type listActiveTasksResponse struct {
-	Tasks []*activeTask       `json:"tasks"`
-	Stats *queueStateSnapshot `json:"stats"`
+	Tasks      []*activeTask       `json:"tasks"`
+	Stats      *queueStateSnapshot `json:"stats"`
+	MatchCount *int                `json:"match_count,omitempty"`
 }
 
 func newListActiveTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormatter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		qname := vars["qname"]
-		pageSize, pageNum := getPageOptions(r)
-
-		tasks, err := inspector.ListActiveTasks(
-			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
+		qinfo, err := inspector.GetQueueInfo(qname)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		qinfo, err := inspector.GetQueueInfo(qname)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		tasks, matchCount, ok := listTaskPage(w, r, qinfo.Active, func(opts ...asynq.ListOption) ([]*asynq.TaskInfo, error) {
+			return inspector.ListActiveTasks(qname, opts...)
+		})
+		if !ok {
 			return
 		}
 		servers, err := inspector.Servers()
@@ -68,8 +67,9 @@ func newListActiveTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormatt
 		}
 
 		resp := listActiveTasksResponse{
-			Tasks: activeTasks,
-			Stats: toQueueStateSnapshot(qinfo),
+			Tasks:      activeTasks,
+			Stats:      toQueueStateSnapshot(qinfo),
+			MatchCount: matchCount,
 		}
 		writeResponseJSON(w, resp)
 	}
@@ -154,16 +154,15 @@ func newListPendingTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormat
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		qname := vars["qname"]
-		pageSize, pageNum := getPageOptions(r)
-		tasks, err := inspector.ListPendingTasks(
-			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
+		qinfo, err := inspector.GetQueueInfo(qname)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		qinfo, err := inspector.GetQueueInfo(qname)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		tasks, matchCount, ok := listTaskPage(w, r, qinfo.Pending, func(opts ...asynq.ListOption) ([]*asynq.TaskInfo, error) {
+			return inspector.ListPendingTasks(qname, opts...)
+		})
+		if !ok {
 			return
 		}
 		payload := make(map[string]interface{})
@@ -174,6 +173,9 @@ func newListPendingTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormat
 			payload["tasks"] = toPendingTasks(tasks, pf)
 		}
 		payload["stats"] = toQueueStateSnapshot(qinfo)
+		if matchCount != nil {
+			payload["match_count"] = *matchCount
+		}
 		writeResponseJSON(w, payload)
 	}
 }
@@ -182,16 +184,15 @@ func newListScheduledTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadForm
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		qname := vars["qname"]
-		pageSize, pageNum := getPageOptions(r)
-		tasks, err := inspector.ListScheduledTasks(
-			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
+		qinfo, err := inspector.GetQueueInfo(qname)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		qinfo, err := inspector.GetQueueInfo(qname)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		tasks, matchCount, ok := listTaskPage(w, r, qinfo.Scheduled, func(opts ...asynq.ListOption) ([]*asynq.TaskInfo, error) {
+			return inspector.ListScheduledTasks(qname, opts...)
+		})
+		if !ok {
 			return
 		}
 		payload := make(map[string]interface{})
@@ -202,6 +203,9 @@ func newListScheduledTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadForm
 			payload["tasks"] = toScheduledTasks(tasks, pf)
 		}
 		payload["stats"] = toQueueStateSnapshot(qinfo)
+		if matchCount != nil {
+			payload["match_count"] = *matchCount
+		}
 		writeResponseJSON(w, payload)
 	}
 }
@@ -210,16 +214,15 @@ func newListRetryTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormatte
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		qname := vars["qname"]
-		pageSize, pageNum := getPageOptions(r)
-		tasks, err := inspector.ListRetryTasks(
-			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
+		qinfo, err := inspector.GetQueueInfo(qname)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		qinfo, err := inspector.GetQueueInfo(qname)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		tasks, matchCount, ok := listTaskPage(w, r, qinfo.Retry, func(opts ...asynq.ListOption) ([]*asynq.TaskInfo, error) {
+			return inspector.ListRetryTasks(qname, opts...)
+		})
+		if !ok {
 			return
 		}
 		payload := make(map[string]interface{})
@@ -230,6 +233,9 @@ func newListRetryTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormatte
 			payload["tasks"] = toRetryTasks(tasks, pf)
 		}
 		payload["stats"] = toQueueStateSnapshot(qinfo)
+		if matchCount != nil {
+			payload["match_count"] = *matchCount
+		}
 		writeResponseJSON(w, payload)
 	}
 }
@@ -238,16 +244,15 @@ func newListArchivedTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadForma
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		qname := vars["qname"]
-		pageSize, pageNum := getPageOptions(r)
-		tasks, err := inspector.ListArchivedTasks(
-			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
+		qinfo, err := inspector.GetQueueInfo(qname)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		qinfo, err := inspector.GetQueueInfo(qname)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		tasks, matchCount, ok := listTaskPage(w, r, qinfo.Archived, func(opts ...asynq.ListOption) ([]*asynq.TaskInfo, error) {
+			return inspector.ListArchivedTasks(qname, opts...)
+		})
+		if !ok {
 			return
 		}
 		payload := make(map[string]interface{})
@@ -258,6 +263,9 @@ func newListArchivedTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadForma
 			payload["tasks"] = toArchivedTasks(tasks, pf)
 		}
 		payload["stats"] = toQueueStateSnapshot(qinfo)
+		if matchCount != nil {
+			payload["match_count"] = *matchCount
+		}
 		writeResponseJSON(w, payload)
 	}
 }
@@ -266,15 +274,15 @@ func newListCompletedTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadForm
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		qname := vars["qname"]
-		pageSize, pageNum := getPageOptions(r)
-		tasks, err := inspector.ListCompletedTasks(qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
+		qinfo, err := inspector.GetQueueInfo(qname)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		qinfo, err := inspector.GetQueueInfo(qname)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		tasks, matchCount, ok := listTaskPage(w, r, qinfo.Completed, func(opts ...asynq.ListOption) ([]*asynq.TaskInfo, error) {
+			return inspector.ListCompletedTasks(qname, opts...)
+		})
+		if !ok {
 			return
 		}
 		payload := make(map[string]interface{})
@@ -285,6 +293,9 @@ func newListCompletedTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadForm
 			payload["tasks"] = toCompletedTasks(tasks, pf, rf)
 		}
 		payload["stats"] = toQueueStateSnapshot(qinfo)
+		if matchCount != nil {
+			payload["match_count"] = *matchCount
+		}
 		writeResponseJSON(w, payload)
 	}
 }
@@ -294,13 +305,6 @@ func newListAggregatingTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFo
 		vars := mux.Vars(r)
 		qname := vars["qname"]
 		gname := vars["gname"]
-		pageSize, pageNum := getPageOptions(r)
-		tasks, err := inspector.ListAggregatingTasks(
-			qname, gname, asynq.PageSize(pageSize), asynq.Page(pageNum))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
 		qinfo, err := inspector.GetQueueInfo(qname)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -309,6 +313,19 @@ func newListAggregatingTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFo
 		groups, err := inspector.Groups(qname)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		groupSize := 0
+		for _, group := range groups {
+			if group.Group == gname {
+				groupSize = group.Size
+				break
+			}
+		}
+		tasks, matchCount, ok := listTaskPage(w, r, groupSize, func(opts ...asynq.ListOption) ([]*asynq.TaskInfo, error) {
+			return inspector.ListAggregatingTasks(qname, gname, opts...)
+		})
+		if !ok {
 			return
 		}
 		payload := make(map[string]interface{})
@@ -320,6 +337,9 @@ func newListAggregatingTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFo
 		}
 		payload["stats"] = toQueueStateSnapshot(qinfo)
 		payload["groups"] = toGroupInfos(groups)
+		if matchCount != nil {
+			payload["match_count"] = *matchCount
+		}
 		writeResponseJSON(w, payload)
 	}
 }
@@ -717,6 +737,64 @@ func getPageOptions(r *http.Request) (pageSize, pageNum int) {
 		}
 	}
 	return pageSize, pageNum
+}
+
+const taskHeaderSearchBatchSize = 100
+
+// listTaskPage scans the selected state or group only when a header filter is supplied.
+func listTaskPage(w http.ResponseWriter, r *http.Request, taskCount int, list func(...asynq.ListOption) ([]*asynq.TaskInfo, error)) ([]*asynq.TaskInfo, *int, bool) {
+	pageSize, pageNum := getPageOptions(r)
+	if r.Method == http.MethodGet {
+		tasks, err := list(asynq.PageSize(pageSize), asynq.Page(pageNum))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return nil, nil, false
+		}
+		return tasks, nil, true
+	}
+
+	if pageSize < 1 {
+		pageSize = 20
+	}
+	if pageNum < 1 {
+		pageNum = 1
+	}
+
+	var filter struct {
+		Name  string  `json:"name"`
+		Value *string `json:"value"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err := decoder.Decode(&filter); err != nil || filter.Name == "" {
+		http.Error(w, "A valid header name is required", http.StatusBadRequest)
+		return nil, nil, false
+	}
+
+	const batchSize = taskHeaderSearchBatchSize
+	var matches []*asynq.TaskInfo
+	matchCount := 0
+	for offset := 0; offset < taskCount; offset += batchSize {
+		if r.Context().Err() != nil {
+			return nil, nil, false
+		}
+		batch, err := list(asynq.PageSize(batchSize), asynq.Page(offset/batchSize+1))
+		if err != nil {
+			http.Error(w, "Unable to search tasks", http.StatusInternalServerError)
+			return nil, nil, false
+		}
+		for _, task := range batch {
+			value, exists := task.Headers[filter.Name]
+			if !exists || (filter.Value != nil && *filter.Value != value) {
+				continue
+			}
+			// Select the result page after filtering each Redis batch.
+			if matchCount/pageSize == pageNum-1 {
+				matches = append(matches, task)
+			}
+			matchCount++
+		}
+	}
+	return matches, &matchCount, true
 }
 
 func newGetTaskHandlerFunc(inspector *asynq.Inspector, pf PayloadFormatter, rf ResultFormatter) http.HandlerFunc {

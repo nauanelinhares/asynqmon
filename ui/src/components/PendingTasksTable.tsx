@@ -20,6 +20,7 @@ import {
   deletePendingTaskAsync,
   listPendingTasksAsync,
 } from "../actions/tasksActions";
+import { HeaderFilter } from "../api";
 import { taskDetailsPath } from "../paths";
 import { AppState } from "../store";
 import { TableColumn } from "../types/table";
@@ -31,6 +32,7 @@ function mapStateToProps(state: AppState) {
   return {
     loading: state.tasks.pendingTasks.loading,
     error: state.tasks.pendingTasks.error,
+    matchCount: state.tasks.pendingTasks.matchCount,
     tasks: state.tasks.pendingTasks.data,
     batchActionPending: state.tasks.pendingTasks.batchActionPending,
     allActionPending: state.tasks.pendingTasks.allActionPending,
@@ -56,6 +58,7 @@ type ReduxProps = ConnectedProps<typeof connector>;
 
 interface Props {
   queue: string;
+  headerFilter?: HeaderFilter;
   totalTaskCount: number; // total number of pending tasks
 }
 

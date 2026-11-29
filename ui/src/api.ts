@@ -1,4 +1,4 @@
-import axios from "axios";
+import axios, { CancelToken } from "axios";
 import queryString from "query-string";
 
 // In production build, API server is on listening on the same port as
@@ -44,11 +44,10 @@ export interface ListQueuesResponse {
 export interface ListTasksResponse {
   tasks: TaskInfo[];
   stats: Queue;
+  match_count?: number;
 }
 
-export interface ListAggregatingTasksResponse {
-  tasks: TaskInfo[];
-  stats: Queue;
+export interface ListAggregatingTasksResponse extends ListTasksResponse {
   groups: GroupInfo[];
 }
 
@@ -334,6 +333,7 @@ export interface TaskInfo {
   queue: string;
   type: string;
   payload: string;
+  headers?: Record<string, string>;
   state: string;
   start_time: string; // Only applies to task.state == 'active'
   max_retry: number;
@@ -387,7 +387,14 @@ export interface SchedulerEnqueueEvent {
   enqueued_at: string;
 }
 
-export interface PaginationOptions extends Record<string, number | undefined> {
+export interface HeaderFilter {
+  name: string;
+  value?: string;
+}
+
+export interface ListTasksOptions {
+  headerFilter?: HeaderFilter;
+  cancelToken?: CancelToken;
   size?: number; // size of the page
   page?: number; // page number (1 being the first page)
 }
@@ -449,19 +456,25 @@ export async function getTaskInfo(
   return resp.data;
 }
 
-export async function listActiveTasks(
-  qname: string,
-  pageOpts?: PaginationOptions
-): Promise<ListTasksResponse> {
-  let url = `${getBaseUrl()}/queues/${qname}/active_tasks`;
-  if (pageOpts) {
-    url += `?${queryString.stringify(pageOpts)}`;
-  }
+async function listTasks<T extends ListTasksResponse>(
+  url: string,
+  { page, size, headerFilter, cancelToken }: ListTasksOptions = {}
+): Promise<T> {
   const resp = await axios({
-    method: "get",
+    method: headerFilter ? "post" : "get",
     url,
+    params: { page, size },
+    data: headerFilter,
+    cancelToken,
   });
   return resp.data;
+}
+
+export async function listActiveTasks(
+  qname: string,
+  options?: ListTasksOptions
+): Promise<ListTasksResponse> {
+  return listTasks(`${getBaseUrl()}/queues/${qname}/active_tasks`, options);
 }
 
 export async function cancelActiveTask(
@@ -497,77 +510,37 @@ export async function batchCancelActiveTasks(
 
 export async function listPendingTasks(
   qname: string,
-  pageOpts?: PaginationOptions
+  options?: ListTasksOptions
 ): Promise<ListTasksResponse> {
-  let url = `${getBaseUrl()}/queues/${qname}/pending_tasks`;
-  if (pageOpts) {
-    url += `?${queryString.stringify(pageOpts)}`;
-  }
-  const resp = await axios({
-    method: "get",
-    url,
-  });
-  return resp.data;
+  return listTasks(`${getBaseUrl()}/queues/${qname}/pending_tasks`, options);
 }
 
 export async function listScheduledTasks(
   qname: string,
-  pageOpts?: PaginationOptions
+  options?: ListTasksOptions
 ): Promise<ListTasksResponse> {
-  let url = `${getBaseUrl()}/queues/${qname}/scheduled_tasks`;
-  if (pageOpts) {
-    url += `?${queryString.stringify(pageOpts)}`;
-  }
-  const resp = await axios({
-    method: "get",
-    url,
-  });
-  return resp.data;
+  return listTasks(`${getBaseUrl()}/queues/${qname}/scheduled_tasks`, options);
 }
 
 export async function listRetryTasks(
   qname: string,
-  pageOpts?: PaginationOptions
+  options?: ListTasksOptions
 ): Promise<ListTasksResponse> {
-  let url = `${getBaseUrl()}/queues/${qname}/retry_tasks`;
-  if (pageOpts) {
-    url += `?${queryString.stringify(pageOpts)}`;
-  }
-  const resp = await axios({
-    method: "get",
-    url,
-  });
-  return resp.data;
+  return listTasks(`${getBaseUrl()}/queues/${qname}/retry_tasks`, options);
 }
 
 export async function listArchivedTasks(
   qname: string,
-  pageOpts?: PaginationOptions
+  options?: ListTasksOptions
 ): Promise<ListTasksResponse> {
-  let url = `${getBaseUrl()}/queues/${qname}/archived_tasks`;
-  if (pageOpts) {
-    url += `?${queryString.stringify(pageOpts)}`;
-  }
-  const resp = await axios({
-    method: "get",
-    url,
-  });
-  return resp.data;
+  return listTasks(`${getBaseUrl()}/queues/${qname}/archived_tasks`, options);
 }
 
 export async function listCompletedTasks(
   qname: string,
-  pageOpts?: PaginationOptions
+  options?: ListTasksOptions
 ): Promise<ListTasksResponse> {
-  let url = `${getBaseUrl()}/queues/${qname}/completed_tasks`;
-  if (pageOpts) {
-    url += `?${queryString.stringify(pageOpts)}`;
-  }
-  const resp = await axios({
-    method: "get",
-    url,
-  });
-  return resp.data;
+  return listTasks(`${getBaseUrl()}/queues/${qname}/completed_tasks`, options);
 }
 
 export async function exportAllTasksCSV(
@@ -594,17 +567,9 @@ export async function exportAllTasksCSV(
 export async function listAggregatingTasks(
   qname: string,
   gname: string,
-  pageOpts?: PaginationOptions
+  options?: ListTasksOptions
 ): Promise<ListAggregatingTasksResponse> {
-  let url = `${getBaseUrl()}/queues/${qname}/groups/${gname}/aggregating_tasks`;
-  if (pageOpts) {
-    url += `?${queryString.stringify(pageOpts)}`;
-  }
-  const resp = await axios({
-    method: "get",
-    url,
-  });
-  return resp.data;
+  return listTasks(`${getBaseUrl()}/queues/${qname}/groups/${gname}/aggregating_tasks`, options);
 }
 
 export async function archivePendingTask(

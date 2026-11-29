@@ -169,6 +169,8 @@ type taskInfo struct {
 	Type string `json:"type"`
 	// Payload is the payload data of the task.
 	Payload string `json:"payload"`
+	// Headers holds the task metadata supplied by the producer.
+	Headers map[string]string `json:"headers,omitempty"`
 	// State indicates the task state.
 	State string `json:"state"`
 	// MaxRetry is the maximum number of times the task can be retried.
@@ -220,6 +222,7 @@ func toTaskInfo(info *asynq.TaskInfo, pf PayloadFormatter, rf ResultFormatter) *
 		Queue:         info.Queue,
 		Type:          info.Type,
 		Payload:       pf.FormatPayload(info.Type, info.Payload),
+		Headers:       info.Headers,
 		State:         info.State.String(),
 		MaxRetry:      info.MaxRetry,
 		Retried:       info.Retried,

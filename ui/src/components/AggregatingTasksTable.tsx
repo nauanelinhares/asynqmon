@@ -8,7 +8,7 @@ import DeleteIcon from "@material-ui/icons/Delete";
 import FileCopyOutlinedIcon from "@material-ui/icons/FileCopyOutlined";
 import MoreHorizIcon from "@material-ui/icons/MoreHoriz";
 import PlayArrowIcon from "@material-ui/icons/PlayArrow";
-import React from "react";
+import React, { useCallback } from "react";
 import { connect, ConnectedProps } from "react-redux";
 import { useHistory } from "react-router-dom";
 import { taskRowsPerPageChange } from "../actions/settingsActions";
@@ -24,7 +24,7 @@ import {
   runAggregatingTaskAsync,
   runAllAggregatingTasksAsync,
 } from "../actions/tasksActions";
-import { PaginationOptions } from "../api";
+import { HeaderFilter, ListTasksOptions } from "../api";
 import { taskDetailsPath } from "../paths";
 import { AppState } from "../store";
 import { TableColumn } from "../types/table";
@@ -41,6 +41,7 @@ function mapStateToProps(state: AppState) {
     batchActionPending: state.tasks.aggregatingTasks.batchActionPending,
     error: state.tasks.aggregatingTasks.error,
     group: state.tasks.aggregatingTasks.group,
+    matchCount: state.tasks.aggregatingTasks.matchCount,
     tasks: state.tasks.aggregatingTasks.data,
     pollInterval: state.settings.pollInterval,
     pageSize: state.settings.taskRowsPerPage,
@@ -66,6 +67,7 @@ type ReduxProps = ConnectedProps<typeof connector>;
 
 interface Props {
   queue: string;
+  headerFilter?: HeaderFilter;
   selectedGroup: string;
   totalTaskCount: number; // total number of tasks in the group
 }
@@ -181,8 +183,12 @@ function Row(props: RowProps) {
 }
 
 function AggregatingTasksTable(props: Props & ReduxProps) {
-  const listTasks = (qname: string, pgn?: PaginationOptions) =>
-    props.listAggregatingTasksAsync(qname, props.selectedGroup, pgn);
+  const { listAggregatingTasksAsync, selectedGroup } = props;
+  const listTasks = useCallback(
+    (qname: string, options: ListTasksOptions) =>
+      listAggregatingTasksAsync(qname, selectedGroup, options),
+    [listAggregatingTasksAsync, selectedGroup]
+  );
 
   const deleteAllTasks = (qname: string) =>
     props.deleteAllAggregatingTasksAsync(qname, props.selectedGroup);
@@ -219,6 +225,8 @@ function AggregatingTasksTable(props: Props & ReduxProps) {
     <TasksTable
       queue={props.queue}
       totalTaskCount={props.totalTaskCount}
+      matchCount={props.matchCount}
+      headerFilter={props.headerFilter}
       taskState="aggregating"
       loading={props.loading}
       error={props.error}

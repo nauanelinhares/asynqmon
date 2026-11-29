@@ -1,4 +1,4 @@
-import React, { useMemo, useEffect } from "react";
+import React, { useCallback, useEffect } from "react";
 import { connect, ConnectedProps } from "react-redux";
 import { useHistory } from "react-router-dom";
 import { makeStyles } from "@material-ui/core/styles";
@@ -62,6 +62,12 @@ const useStyles = makeStyles((theme) => ({
   infoValueCell: {
     width: "auto",
   },
+  headers: {
+    minWidth: 0,
+    margin: 0,
+    overflowWrap: "anywhere",
+    whiteSpace: "pre-wrap",
+  },
   footer: {
     paddingTop: theme.spacing(3),
     paddingBottom: theme.spacing(3),
@@ -77,16 +83,20 @@ function TaskDetailsView(props: Props) {
     getTaskInfoAsync,
     pollInterval,
     listQueuesAsync,
-    taskInfo,
+    taskInfo: storedTaskInfo,
     selectedConnection,
   } = props;
   const history = useHistory();
 
-  const fetchTaskInfo = useMemo(() => {
-    return () => {
-      getTaskInfoAsync(qname, taskId);
-    };
-  }, [qname, taskId, getTaskInfoAsync]);
+  const taskInfo =
+    storedTaskInfo?.id === taskId && storedTaskInfo?.queue === qname
+      ? storedTaskInfo
+      : undefined;
+
+  const fetchTaskInfo = useCallback(
+    (signal: AbortSignal) => getTaskInfoAsync(qname, taskId, signal),
+    [qname, taskId, getTaskInfoAsync]
+  );
 
   usePolling(fetchTaskInfo, pollInterval);
 
@@ -240,6 +250,20 @@ function TaskDetailsView(props: Props) {
                   )}
                 </div>
               </div>
+              {taskInfo && (
+                <div className={classes.infoRow}>
+                  <Typography variant="subtitle2" className={classes.infoKeyCell}>
+                    Headers
+                  </Typography>
+                  {taskInfo.headers && Object.keys(taskInfo.headers).length > 0 ? (
+                    <Typography component="pre" className={classes.headers}>
+                      {JSON.stringify(taskInfo.headers, null, 2)}
+                    </Typography>
+                  ) : (
+                    <Typography>No headers</Typography>
+                  )}
+                </div>
+              )}
               {
                 /* Completed Task Only */ taskInfo?.state === "completed" && (
                   <>

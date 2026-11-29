@@ -16,6 +16,7 @@ import {
   deleteCompletedTaskAsync,
   listCompletedTasksAsync,
 } from "../actions/tasksActions";
+import { HeaderFilter } from "../api";
 import { taskDetailsPath } from "../paths";
 import { AppState } from "../store";
 import { TableColumn } from "../types/table";
@@ -33,6 +34,7 @@ function mapStateToProps(state: AppState) {
   return {
     loading: state.tasks.completedTasks.loading,
     error: state.tasks.completedTasks.error,
+    matchCount: state.tasks.completedTasks.matchCount,
     tasks: state.tasks.completedTasks.data,
     batchActionPending: state.tasks.completedTasks.batchActionPending,
     allActionPending: state.tasks.completedTasks.allActionPending,
@@ -55,6 +57,7 @@ type ReduxProps = ConnectedProps<typeof connector>;
 
 interface Props {
   queue: string; // name of the queue.
+  headerFilter?: HeaderFilter;
   totalTaskCount: number; // totoal number of completed tasks.
 }
 

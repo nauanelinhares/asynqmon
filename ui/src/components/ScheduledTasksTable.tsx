@@ -29,12 +29,14 @@ import { taskRowsPerPageChange } from "../actions/settingsActions";
 import { AppState } from "../store";
 import { TableColumn } from "../types/table";
 import { durationBefore, prettifyPayload, uuidPrefix } from "../utils";
+import { HeaderFilter } from "../api";
 import { taskDetailsPath } from "../paths";
 
 function mapStateToProps(state: AppState) {
   return {
     loading: state.tasks.scheduledTasks.loading,
     error: state.tasks.scheduledTasks.error,
+    matchCount: state.tasks.scheduledTasks.matchCount,
     tasks: state.tasks.scheduledTasks.data,
     batchActionPending: state.tasks.scheduledTasks.batchActionPending,
     allActionPending: state.tasks.scheduledTasks.allActionPending,
@@ -63,6 +65,7 @@ type ReduxProps = ConnectedProps<typeof connector>;
 
 interface Props {
   queue: string; // name of the queue.
+  headerFilter?: HeaderFilter;
   totalTaskCount: number; // totoal number of scheduled tasks.
 }
 

@@ -71,7 +71,11 @@ function TasksView(props: ConnectedProps<typeof connector>) {
           <QueueInfoBanner qname={qname} />
         </Grid>
         <Grid item xs={12} className={classes.tasksTable}>
-          <TasksTableContainer queue={qname} selected={selected} />
+          <TasksTableContainer
+            key={JSON.stringify([selectedConnection, qname])}
+            queue={qname}
+            selected={selected}
+          />
         </Grid>
       </Grid>
     </Container>

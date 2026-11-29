@@ -51,35 +51,39 @@ export default function TableActions(props: Props) {
 
   return (
     <div className={classes.actionsContainer}>
-      <Tooltip title="More Actions">
-        <IconButton
-          aria-label="actions"
-          className={classes.moreIcon}
-          onClick={handleMenuClick}
-        >
-          <MoreHorizIcon />
-        </IconButton>
-      </Tooltip>
-      <Menu
-        id="action-menu"
-        keepMounted
-        anchorEl={menuAnchor}
-        open={Boolean(menuAnchor)}
-        onClose={closeMenu}
-      >
-        {props.menuItemActions.map((action) => (
-          <MenuItem
-            key={action.label}
-            onClick={() => {
-              action.onClick();
-              closeMenu();
-            }}
-            disabled={action.disabled}
+      {props.menuItemActions.length > 0 && (
+        <>
+          <Tooltip title="More Actions">
+            <IconButton
+              aria-label="actions"
+              className={classes.moreIcon}
+              onClick={handleMenuClick}
+            >
+              <MoreHorizIcon />
+            </IconButton>
+          </Tooltip>
+          <Menu
+            id="action-menu"
+            keepMounted
+            anchorEl={menuAnchor}
+            open={Boolean(menuAnchor)}
+            onClose={closeMenu}
           >
-            {action.label}
-          </MenuItem>
-        ))}
-      </Menu>
+            {props.menuItemActions.map((action) => (
+              <MenuItem
+                key={action.label}
+                onClick={() => {
+                  action.onClick();
+                  closeMenu();
+                }}
+                disabled={action.disabled}
+              >
+                {action.label}
+              </MenuItem>
+            ))}
+          </Menu>
+        </>
+      )}
       {props.showIconButtons && (
         <div className={classes.iconGroup}>
           {props.iconButtonActions.map((action) => (

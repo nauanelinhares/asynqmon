@@ -6,15 +6,20 @@ import { AppState } from "../store";
 // usePolling repeatedly calls doFn with a fix time delay specified
 // by interval (in millisecond). Re-runs immediately when the selected
 // Redis connection changes.
-export function usePolling(doFn: () => void, interval: number) {
+export function usePolling(doFn: (signal: AbortSignal) => void, interval: number) {
   const selectedConnection = useSelector(
     (state: AppState) => state.connections.selected
   );
 
   useEffect(() => {
-    doFn();
-    const id = setInterval(doFn, interval * 1000);
-    return () => clearInterval(id);
+    const controller = new AbortController();
+    const poll = () => doFn(controller.signal);
+    poll();
+    const id = setInterval(poll, interval * 1000);
+    return () => {
+      clearInterval(id);
+      controller.abort();
+    };
   }, [interval, doFn, selectedConnection]);
 }
 
