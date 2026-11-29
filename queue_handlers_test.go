@@ -3,13 +3,74 @@ package asynqmon
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/hibiken/asynq"
+	"github.com/redis/go-redis/v9"
 )
+
+type deadlineTestRedisOpt struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (opt deadlineTestRedisOpt) MakeRedisClient() interface{} {
+	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:0"})
+	client.AddHook(opt)
+	return client
+}
+
+func (opt deadlineTestRedisOpt) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (opt deadlineTestRedisOpt) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (opt deadlineTestRedisOpt) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() != "smembers" {
+			return next(ctx, cmd)
+		}
+		close(opt.started)
+		<-opt.release
+		cmd.(*redis.StringSliceCmd).SetVal(nil)
+		return nil
+	}
+}
+
+func TestListQueuesRouteReturnsGatewayTimeout(t *testing.T) {
+	redisOpt := deadlineTestRedisOpt{started: make(chan struct{}), release: make(chan struct{})}
+	handler := New(Options{RedisConnOpt: redisOpt})
+	defer handler.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		handler.ServeHTTP(w, r.WithContext(ctx))
+	}))
+	defer server.Close()
+	defer close(redisOpt.release)
+
+	client := server.Client()
+	client.Timeout = 5 * time.Second
+	response, err := client.Get(server.URL + "/api/queues")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	select {
+	case <-redisOpt.started:
+	default:
+		t.Fatal("Redis lookup did not start")
+	}
+	if response.StatusCode != http.StatusGatewayTimeout {
+		t.Errorf("status = %d, want %d", response.StatusCode, http.StatusGatewayTimeout)
+	}
+}
 
 func TestListQueueSnapshotsLimitsEachRequestAndPreservesOrder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

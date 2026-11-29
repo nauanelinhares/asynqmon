@@ -21,20 +21,41 @@ const maxConcurrentQueueInfo = 4
 
 func newListQueuesHandlerFunc(inspector *asynq.Inspector) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		qnames, err := inspector.Queues()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		ctx := r.Context()
+		type result struct {
+			snapshots []*queueStateSnapshot
+			err       error
+		}
+		var response result
+		if ctx.Err() == nil {
+			// The Inspector cannot take a context. Keep the HTTP deadline independent of its reads.
+			done := make(chan result, 1)
+			go func() {
+				qnames, err := inspector.Queues()
+				if err != nil {
+					done <- result{err: err}
+					return
+				}
+				snapshots, err := listQueueSnapshots(ctx, qnames, inspector.GetQueueInfo)
+				done <- result{snapshots: snapshots, err: err}
+			}()
+			select {
+			case response = <-done:
+			case <-ctx.Done():
+			}
+		}
+		switch ctx.Err() {
+		case context.DeadlineExceeded:
+			http.Error(w, http.StatusText(http.StatusGatewayTimeout), http.StatusGatewayTimeout)
+			return
+		case context.Canceled:
 			return
 		}
-		snapshots, err := listQueueSnapshots(r.Context(), qnames, inspector.GetQueueInfo)
-		if r.Context().Err() != nil {
+		if response.err != nil {
+			http.Error(w, response.err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		payload := map[string]interface{}{"queues": snapshots}
+		payload := map[string]interface{}{"queues": response.snapshots}
 		json.NewEncoder(w).Encode(payload)
 	}
 }
