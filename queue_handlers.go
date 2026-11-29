@@ -19,36 +19,37 @@ import (
 
 const maxConcurrentQueueInfo = 4
 
-func listQueuesHandler(w http.ResponseWriter, r *http.Request) {
-	conn := getConn(r)
-	qnames, err := conn.inspector.Queues()
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+func newListQueuesHandlerFunc(inspector *asynq.Inspector) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		qnames, err := inspector.Queues()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		snapshots, err := listQueueSnapshots(r.Context(), qnames, inspector.GetQueueInfo)
+		if r.Context().Err() != nil {
+			return
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		payload := map[string]interface{}{"queues": snapshots}
+		json.NewEncoder(w).Encode(payload)
 	}
-	snapshots, err := listQueueSnapshots(r.Context(), qnames, conn.inspector.GetQueueInfo, conn.queueInfoSlots)
-	if r.Context().Err() != nil {
-		return
-	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	payload := map[string]interface{}{"queues": snapshots}
-	json.NewEncoder(w).Encode(payload)
 }
 
 func listQueueSnapshots(
 	ctx context.Context,
 	qnames []string,
 	getQueueInfo func(string) (*asynq.QueueInfo, error),
-	slots chan struct{},
 ) ([]*queueStateSnapshot, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	snapshots := make([]*queueStateSnapshot, len(qnames))
 	queueErrors := make([]error, len(qnames))
+	slots := make(chan struct{}, maxConcurrentQueueInfo)
 	var pending sync.WaitGroup
 
 schedule:

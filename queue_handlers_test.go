@@ -4,55 +4,59 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/hibiken/asynq"
 )
 
-func TestListQueueSnapshotsSharesLimitAndPreservesOrder(t *testing.T) {
+func TestListQueueSnapshotsLimitsEachRequestAndPreservesOrder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	slots := make(chan struct{}, maxConcurrentQueueInfo)
-	names := []string{"last", "middle", "first"}
-	started := make(chan struct{}, 2*len(names))
+	names := []string{"last", "second", "middle", "fourth", "first"}
+	started := [2]chan struct{}{make(chan struct{}, len(names)), make(chan struct{}, len(names))}
 	release := make(chan struct{})
-	getQueueInfo := func(name string) (*asynq.QueueInfo, error) {
-		started <- struct{}{}
-		select {
-		case <-release:
-			return &asynq.QueueInfo{Queue: name}, nil
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
 	type result struct {
 		snapshots []*queueStateSnapshot
 		err       error
 	}
 	results := make(chan result, 2)
 	var requests sync.WaitGroup
-	for i := 0; i < 2; i++ {
+	defer func() {
+		cancel()
+		requests.Wait()
+	}()
+	for _, requestStarted := range started {
 		requests.Add(1)
-		go func() {
+		go func(requestStarted chan struct{}) {
 			defer requests.Done()
-			snapshots, err := listQueueSnapshots(ctx, names, getQueueInfo, slots)
+			var active int32
+			getQueueInfo := func(name string) (*asynq.QueueInfo, error) {
+				if count := atomic.AddInt32(&active, 1); count > 4 {
+					t.Errorf("request has %d concurrent lookups, want at most four", count)
+				}
+				defer atomic.AddInt32(&active, -1)
+				requestStarted <- struct{}{}
+				select {
+				case <-release:
+					return &asynq.QueueInfo{Queue: name}, nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			snapshots, err := listQueueSnapshots(ctx, names, getQueueInfo)
 			results <- result{snapshots, err}
-		}()
+		}(requestStarted)
 	}
-	defer requests.Wait()
-	defer cancel()
-	for i := 0; i < maxConcurrentQueueInfo; i++ {
-		select {
-		case <-started:
-		case <-ctx.Done():
-			t.Fatal("shared queue limit was never reached")
+	// Both requests can fill four slots while all lookups are still blocked.
+	for _, requestStarted := range started {
+		for i := 0; i < 4; i++ {
+			select {
+			case <-requestStarted:
+			case <-ctx.Done():
+				t.Fatal("each request should reach four independent active lookups")
+			}
 		}
-	}
-	select {
-	case <-started:
-		t.Fatal("concurrent requests exceeded the shared queue limit")
-	case <-time.After(20 * time.Millisecond):
 	}
 	close(release)
 
@@ -75,7 +79,6 @@ func TestListQueueSnapshotsSharesLimitAndPreservesOrder(t *testing.T) {
 func TestListQueueSnapshotsReturnsFirstErrorInQueueOrder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	slots := make(chan struct{}, maxConcurrentQueueInfo)
 	earliest := errors.New("first queue failed")
 	later := errors.New("second queue failed")
 	secondCalled := make(chan struct{})
@@ -92,7 +95,7 @@ func TestListQueueSnapshotsReturnsFirstErrorInQueueOrder(t *testing.T) {
 		return nil, later
 	}
 
-	got, err := listQueueSnapshots(ctx, []string{"first", "second"}, getQueueInfo, slots)
+	got, err := listQueueSnapshots(ctx, []string{"first", "second"}, getQueueInfo)
 	if got != nil || err != earliest {
 		t.Fatalf("got snapshots %v and error %v, want nil snapshots and first queue error", got, err)
 	}
