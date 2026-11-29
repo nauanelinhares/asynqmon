@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"sync"
 
 	"github.com/gorilla/mux"
 
@@ -56,7 +55,7 @@ func newListQueuesHandlerFunc(inspector *asynq.Inspector) http.HandlerFunc {
 			return
 		}
 		payload := map[string]interface{}{"queues": response.snapshots}
-		json.NewEncoder(w).Encode(payload)
+		_ = json.NewEncoder(w).Encode(payload)
 	}
 }
 
@@ -67,43 +66,68 @@ func listQueueSnapshots(
 ) ([]*queueStateSnapshot, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	scheduling, stopScheduling := context.WithCancel(ctx)
+	defer stopScheduling()
 
-	snapshots := make([]*queueStateSnapshot, len(qnames))
-	queueErrors := make([]error, len(qnames))
+	type result struct {
+		index    int
+		snapshot *queueStateSnapshot
+		err      error
+	}
+	results := make(chan result)
 	slots := make(chan struct{}, maxConcurrentQueueInfo)
-	var pending sync.WaitGroup
-
-schedule:
-	for i, qname := range qnames {
-		select {
-		case slots <- struct{}{}:
-		case <-ctx.Done():
-			break schedule
-		}
-		if ctx.Err() != nil {
-			<-slots
-			break
-		}
-
-		pending.Add(1)
-		go func(index int, name string) {
-			defer pending.Done()
-			defer func() { <-slots }()
-			info, err := getQueueInfo(name)
-			if err != nil {
-				queueErrors[index] = err
-				cancel()
+	go func() {
+		for i, qname := range qnames {
+			select {
+			case slots <- struct{}{}:
+			case <-scheduling.Done():
 				return
 			}
-			snapshots[index] = toQueueStateSnapshot(info)
-		}(i, qname)
-	}
-	pending.Wait()
+			if scheduling.Err() != nil {
+				<-slots
+				return
+			}
 
-	// Keep the same error precedence as a sequential read of qnames.
-	for _, err := range queueErrors {
-		if err != nil {
-			return nil, err
+			go func(index int, name string) {
+				defer func() { <-slots }()
+				if ctx.Err() != nil {
+					return
+				}
+				info, err := getQueueInfo(name)
+				completed := result{index: index, err: err}
+				if err != nil {
+					stopScheduling()
+				} else {
+					completed.snapshot = toQueueStateSnapshot(info)
+				}
+				select {
+				case results <- completed:
+				case <-ctx.Done():
+				}
+			}(i, qname)
+		}
+	}()
+
+	snapshots := make([]*queueStateSnapshot, len(qnames))
+	failures := make(map[int]error)
+	// Lookups are scheduled in queue order. Only results at or before the first failure
+	// can affect the response, even if later Redis calls are still running.
+	for next := 0; next < len(qnames); {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case completed := <-results:
+			if completed.err != nil {
+				failures[completed.index] = completed.err
+			} else {
+				snapshots[completed.index] = completed.snapshot
+			}
+			for next < len(qnames) && snapshots[next] != nil {
+				next++
+			}
+			if err := failures[next]; err != nil {
+				return nil, err
+			}
 		}
 	}
 	return snapshots, ctx.Err()

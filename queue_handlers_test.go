@@ -3,8 +3,10 @@ package asynqmon
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,46 +16,44 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-type deadlineTestRedisOpt struct {
-	started chan struct{}
-	release chan struct{}
-}
+type queueListTestRedisOpt func(redis.Cmder) error
 
-func (opt deadlineTestRedisOpt) MakeRedisClient() interface{} {
+func (opt queueListTestRedisOpt) MakeRedisClient() interface{} {
 	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:0"})
 	client.AddHook(opt)
 	return client
 }
 
-func (opt deadlineTestRedisOpt) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (queueListTestRedisOpt) DialHook(next redis.DialHook) redis.DialHook { return next }
 
-func (opt deadlineTestRedisOpt) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+func (queueListTestRedisOpt) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
 	return next
 }
 
-func (opt deadlineTestRedisOpt) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
-	return func(ctx context.Context, cmd redis.Cmder) error {
-		if cmd.Name() != "smembers" {
-			return next(ctx, cmd)
-		}
-		close(opt.started)
-		<-opt.release
-		cmd.(*redis.StringSliceCmd).SetVal(nil)
-		return nil
-	}
+func (opt queueListTestRedisOpt) ProcessHook(redis.ProcessHook) redis.ProcessHook {
+	return func(_ context.Context, cmd redis.Cmder) error { return opt(cmd) }
 }
 
 func TestListQueuesRouteReturnsGatewayTimeout(t *testing.T) {
-	redisOpt := deadlineTestRedisOpt{started: make(chan struct{}), release: make(chan struct{})}
+	started, release := make(chan struct{}), make(chan struct{})
+	redisOpt := queueListTestRedisOpt(func(cmd redis.Cmder) error {
+		if cmd.Name() != "smembers" {
+			return errors.New("unexpected Redis command")
+		}
+		close(started)
+		<-release
+		cmd.(*redis.StringSliceCmd).SetVal(nil)
+		return nil
+	})
 	handler := New(Options{RedisConnOpt: redisOpt})
-	defer handler.Close()
+	defer func() { _ = handler.Close() }()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 		defer cancel()
 		handler.ServeHTTP(w, r.WithContext(ctx))
 	}))
 	defer server.Close()
-	defer close(redisOpt.release)
+	defer close(release)
 
 	client := server.Client()
 	client.Timeout = 5 * time.Second
@@ -61,14 +61,60 @@ func TestListQueuesRouteReturnsGatewayTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	select {
-	case <-redisOpt.started:
+	case <-started:
 	default:
 		t.Fatal("Redis lookup did not start")
 	}
 	if response.StatusCode != http.StatusGatewayTimeout {
 		t.Errorf("status = %d, want %d", response.StatusCode, http.StatusGatewayTimeout)
+	}
+}
+
+func TestListQueuesRouteReturnsFirstErrorWhileLaterLookupIsBlocked(t *testing.T) {
+	laterStarted, releaseLater := make(chan struct{}), make(chan struct{})
+	firstErr := errors.New("first queue lookup failed")
+	redisOpt := queueListTestRedisOpt(func(cmd redis.Cmder) error {
+		switch cmd.Name() {
+		case "smembers":
+			cmd.(*redis.StringSliceCmd).SetVal([]string{"first", "later"})
+			return nil
+		case "sismember":
+			if cmd.Args()[2] == "first" {
+				select {
+				case <-laterStarted:
+				case <-releaseLater:
+				}
+				return firstErr
+			}
+			close(laterStarted)
+			<-releaseLater
+			cmd.(*redis.BoolCmd).SetVal(false)
+			return nil
+		default:
+			return errors.New("unexpected Redis command")
+		}
+	})
+	handler := New(Options{RedisConnOpt: redisOpt})
+	defer func() { _ = handler.Close() }()
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	defer close(releaseLater)
+
+	client := server.Client()
+	client.Timeout = 5 * time.Second
+	response, err := client.Get(server.URL + "/api/queues")
+	if err != nil {
+		t.Fatalf("first error did not reach the client while the later lookup was blocked: %v", err)
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusInternalServerError || !strings.Contains(string(body), firstErr.Error()) {
+		t.Errorf("got HTTP %d %q, want the first queue error with HTTP 500", response.StatusCode, body)
 	}
 }
 
