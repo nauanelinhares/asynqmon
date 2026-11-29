@@ -46,11 +46,12 @@ type RedisConnection struct {
 }
 
 type connBundle struct {
-	name      string
-	addr      string
-	inspector *asynq.Inspector
-	client    *asynq.Client
-	redis     redis.UniversalClient
+	name           string
+	addr           string
+	inspector      *asynq.Inspector
+	client         *asynq.Client
+	redis          redis.UniversalClient
+	queueInfoSlots chan struct{}
 }
 
 func (c *connBundle) close() error {
@@ -148,11 +149,12 @@ func (r *connectionRegistry) add(key connectionKey, c RedisConnection) error {
 		return fmt.Errorf("unsupported RedisConnOpt type %T", opt)
 	}
 	bundle := &connBundle{
-		name:      c.Name,
-		addr:      addr,
-		inspector: asynq.NewInspector(opt),
-		client:    asynq.NewClient(opt),
-		redis:     rc,
+		name:           c.Name,
+		addr:           addr,
+		inspector:      asynq.NewInspector(opt),
+		client:         asynq.NewClient(opt),
+		redis:          rc,
+		queueInfoSlots: make(chan struct{}, maxConcurrentQueueInfo),
 	}
 
 	r.mu.Lock()

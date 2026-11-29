@@ -1,9 +1,11 @@
 package asynqmon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 
 	"github.com/gorilla/mux"
 
@@ -15,25 +17,74 @@ import (
 //   - http.Handler(s) for queue related endpoints
 // ****************************************************************************
 
-func newListQueuesHandlerFunc(inspector *asynq.Inspector) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		qnames, err := inspector.Queues()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+const maxConcurrentQueueInfo = 4
+
+func listQueuesHandler(w http.ResponseWriter, r *http.Request) {
+	conn := getConn(r)
+	qnames, err := conn.inspector.Queues()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	snapshots, err := listQueueSnapshots(r.Context(), qnames, conn.inspector.GetQueueInfo, conn.queueInfoSlots)
+	if r.Context().Err() != nil {
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	payload := map[string]interface{}{"queues": snapshots}
+	json.NewEncoder(w).Encode(payload)
+}
+
+func listQueueSnapshots(
+	ctx context.Context,
+	qnames []string,
+	getQueueInfo func(string) (*asynq.QueueInfo, error),
+	slots chan struct{},
+) ([]*queueStateSnapshot, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	snapshots := make([]*queueStateSnapshot, len(qnames))
+	queueErrors := make([]error, len(qnames))
+	var pending sync.WaitGroup
+
+schedule:
+	for i, qname := range qnames {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			break schedule
 		}
-		snapshots := make([]*queueStateSnapshot, len(qnames))
-		for i, qname := range qnames {
-			qinfo, err := inspector.GetQueueInfo(qname)
+		if ctx.Err() != nil {
+			<-slots
+			break
+		}
+
+		pending.Add(1)
+		go func(index int, name string) {
+			defer pending.Done()
+			defer func() { <-slots }()
+			info, err := getQueueInfo(name)
 			if err != nil {
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				queueErrors[index] = err
+				cancel()
 				return
 			}
-			snapshots[i] = toQueueStateSnapshot(qinfo)
-		}
-		payload := map[string]interface{}{"queues": snapshots}
-		json.NewEncoder(w).Encode(payload)
+			snapshots[index] = toQueueStateSnapshot(info)
+		}(i, qname)
 	}
+	pending.Wait()
+
+	// Keep the same error precedence as a sequential read of qnames.
+	for _, err := range queueErrors {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return snapshots, ctx.Err()
 }
 
 func newGetQueueHandlerFunc(inspector *asynq.Inspector) http.HandlerFunc {

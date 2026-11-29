@@ -167,7 +167,7 @@ func muxRouter(opts Options, reg *connectionRegistry) *mux.Router {
 	api.HandleFunc("/connections", newListConnectionsHandlerFunc(reg)).Methods("GET")
 
 	// Queue endpoints.
-	api.HandleFunc("/queues", adaptInspector(newListQueuesHandlerFunc)).Methods("GET")
+	api.HandleFunc("/queues", listQueuesHandler).Methods("GET")
 	api.HandleFunc("/queues/{qname}", adaptInspector(newGetQueueHandlerFunc)).Methods("GET")
 	api.HandleFunc("/queues/{qname}", adaptInspector(newDeleteQueueHandlerFunc)).Methods("DELETE")
 	api.HandleFunc("/queues/{qname}:pause", adaptInspector(newPauseQueueHandlerFunc)).Methods("POST")
