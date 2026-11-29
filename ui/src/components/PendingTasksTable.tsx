@@ -25,6 +25,7 @@ import { taskDetailsPath } from "../paths";
 import { AppState } from "../store";
 import { TableColumn } from "../types/table";
 import { prettifyPayload, uuidPrefix } from "../utils";
+import TaskHeadersCell from "./TaskHeadersCell";
 import SyntaxHighlighter from "./SyntaxHighlighter";
 import TasksTable, { RowProps, useRowStyles } from "./TasksTable";
 
@@ -65,7 +66,8 @@ interface Props {
 const columns: TableColumn[] = [
   { key: "id", label: "ID", align: "left" },
   { key: "type", label: "Type", align: "left" },
-  { key: "paylod", label: "Payload", align: "left" },
+  { key: "payload", label: "Payload", align: "left" },
+  { key: "headers", label: "Headers", align: "left" },
   { key: "retried", label: "Retried", align: "right" },
   { key: "max_retry", label: "Max Retry", align: "right" },
   { key: "actions", label: "Actions", align: "center" },
@@ -120,6 +122,7 @@ function Row(props: RowProps) {
           {prettifyPayload(task.payload)}
         </SyntaxHighlighter>
       </TableCell>
+      <TaskHeadersCell task={task} />
       <TableCell align="right">{task.retried}</TableCell>
       <TableCell align="right">{task.max_retry}</TableCell>
       {!window.READ_ONLY && (

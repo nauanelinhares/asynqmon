@@ -30,6 +30,7 @@ import { taskDetailsPath } from "../paths";
 import { AppState } from "../store";
 import { TableColumn } from "../types/table";
 import { durationBefore, prettifyPayload, uuidPrefix } from "../utils";
+import TaskHeadersCell from "./TaskHeadersCell";
 import SyntaxHighlighter from "./SyntaxHighlighter";
 
 function mapStateToProps(state: AppState) {
@@ -73,6 +74,7 @@ const columns: TableColumn[] = [
   { key: "id", label: "ID", align: "left" },
   { key: "type", label: "Type", align: "left" },
   { key: "payload", label: "Payload", align: "left" },
+  { key: "headers", label: "Headers", align: "left" },
   { key: "retry_in", label: "Retry In", align: "left" },
   { key: "last_error", label: "Last Error", align: "left" },
   { key: "retried", label: "Retried", align: "right" },
@@ -130,6 +132,7 @@ function Row(props: RowProps) {
           {prettifyPayload(task.payload)}
         </SyntaxHighlighter>
       </TableCell>
+      <TaskHeadersCell task={task} />
       <TableCell>{durationBefore(task.next_process_at)}</TableCell>
       <TableCell>{task.error_message}</TableCell>
       <TableCell align="right">{task.retried}</TableCell>

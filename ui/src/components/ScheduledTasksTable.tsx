@@ -11,6 +11,7 @@ import DeleteIcon from "@material-ui/icons/Delete";
 import ArchiveIcon from "@material-ui/icons/Archive";
 import MoreHorizIcon from "@material-ui/icons/MoreHoriz";
 import PlayArrowIcon from "@material-ui/icons/PlayArrow";
+import TaskHeadersCell from "./TaskHeadersCell";
 import SyntaxHighlighter from "./SyntaxHighlighter";
 import TasksTable, { RowProps, useRowStyles } from "./TasksTable";
 import {
@@ -73,6 +74,7 @@ const columns: TableColumn[] = [
   { key: "id", label: "ID", align: "left" },
   { key: "type", label: "Type", align: "left" },
   { key: "payload", label: "Payload", align: "left" },
+  { key: "headers", label: "Headers", align: "left" },
   { key: "process_in", label: "Process In", align: "left" },
   { key: "actions", label: "Actions", align: "center" },
 ];
@@ -126,6 +128,7 @@ function Row(props: RowProps) {
           {prettifyPayload(task.payload)}
         </SyntaxHighlighter>
       </TableCell>
+      <TaskHeadersCell task={task} />
       <TableCell>{durationBefore(task.next_process_at)}</TableCell>
       {!window.READ_ONLY && (
         <TableCell

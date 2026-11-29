@@ -1,7 +1,7 @@
 import { makeStyles } from "@material-ui/core/styles";
 import Alert from "@material-ui/lab/Alert";
 import AlertTitle from "@material-ui/lab/AlertTitle";
-import React, { useCallback, useState } from "react";
+import React, { useCallback } from "react";
 import { connect, ConnectedProps } from "react-redux";
 import { listGroupsAsync } from "../actions/groupsActions";
 import { GroupInfo, HeaderFilter } from "../api";
@@ -40,13 +40,14 @@ const connector = connect(mapStateToProps, mapDispatchToProps);
 interface Props {
   queue: string;
   headerFilter?: HeaderFilter;
+  selectedGroup: GroupInfo | null;
+  onSelectGroup: (group: GroupInfo | null) => void;
 }
 
 function AggregatingTasksTableContainer(
   props: Props & ConnectedProps<typeof connector>
 ) {
-  const [selectedGroup, setSelectedGroup] = useState<GroupInfo | null>(null);
-  const { pollInterval, listGroupsAsync, queue } = props;
+  const { pollInterval, listGroupsAsync, queue, selectedGroup, onSelectGroup } = props;
   const classes = useStyles();
 
   const fetchGroups = useCallback(() => {
@@ -77,7 +78,7 @@ function AggregatingTasksTableContainer(
       <div className={classes.groupSelector}>
         <GroupSelect
           selected={selectedGroup}
-          onSelect={setSelectedGroup}
+          onSelect={onSelectGroup}
           groups={props.groups}
           error={props.groupsError}
         />

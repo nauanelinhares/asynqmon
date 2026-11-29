@@ -1,10 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { connect, ConnectedProps } from "react-redux";
 import { makeStyles } from "@material-ui/core/styles";
 import Typography from "@material-ui/core/Typography";
 import Paper from "@material-ui/core/Paper";
-import Button from "@material-ui/core/Button";
-import TextField from "@material-ui/core/TextField";
 import Chip from "@material-ui/core/Chip";
 import InputBase from "@material-ui/core/InputBase";
 import SearchIcon from "@material-ui/icons/Search";
@@ -19,7 +17,9 @@ import { useHistory } from "react-router-dom";
 import { queueDetailsPath, taskDetailsPath } from "../paths";
 import { QueueInfo } from "../reducers/queuesReducer";
 import { AppState } from "../store";
-import { HeaderFilter } from "../api";
+import { GroupInfo, HeaderFilter } from "../api";
+import { TaskState } from "../types/taskState";
+import TaskHeaderFilter from "./TaskHeaderFilter";
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -76,7 +76,7 @@ type ReduxProps = ConnectedProps<typeof connector>;
 
 interface Props {
   queue: string;
-  selected: string;
+  selected: TaskState;
 }
 
 const useStyles = makeStyles((theme) => ({
@@ -87,17 +87,16 @@ const useStyles = makeStyles((theme) => ({
   },
   header: {
     display: "flex",
+    flexWrap: "wrap",
     alignItems: "center",
-    paddingTop: theme.spacing(1),
+    gap: theme.spacing(1),
+    padding: theme.spacing(1, 2),
   },
-  heading: {
-    paddingTop: theme.spacing(1),
-    paddingBottom: theme.spacing(1),
-    paddingLeft: theme.spacing(2),
-    paddingRight: theme.spacing(2),
-  },
-  chip: {
-    marginLeft: theme.spacing(1),
+  stateFilters: {
+    display: "flex",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: theme.spacing(0.75),
   },
   taskcount: {
     fontSize: "12px",
@@ -108,18 +107,9 @@ const useStyles = makeStyles((theme) => ({
     borderRadius: "10px",
     marginLeft: "2px",
   },
-  headerFilter: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: theme.spacing(1),
-    padding: theme.spacing(1, 2),
-  },
   searchbar: {
-    paddingLeft: theme.spacing(1),
-    paddingRight: theme.spacing(1),
-    marginRight: theme.spacing(1),
-    flex: 1,
+    marginLeft: "auto",
+    flex: "1 0 170px",
   },
   search: {
     position: "relative",
@@ -174,35 +164,32 @@ function TasksTableContainer(props: Props & ReduxProps) {
   ];
 
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [headerName, setHeaderName] = useState("");
-  const [headerValue, setHeaderValue] = useState("");
-  const [headerFilter, setHeaderFilter] = useState<HeaderFilter>();
-  const filterChanged =
-    headerName !== headerFilter?.name ||
-    (headerValue || undefined) !== headerFilter?.value;
-  const applyHeaderFilter = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (headerName && filterChanged) {
-      setHeaderFilter({ name: headerName, value: headerValue || undefined });
+  const [selectedGroup, setSelectedGroup] = useState<GroupInfo | null>(null);
+  const group = props.selected === "aggregating" ? selectedGroup?.group : undefined;
+  const scope = JSON.stringify([props.queue, props.selected, group]);
+  const [selection, setSelection] = useState<{ scope: string; filter: HeaderFilter }>();
+  const headerFilter = selection?.scope === scope ? selection.filter : undefined;
+
+  useEffect(() => {
+    setSelection(undefined);
+  }, [scope]);
+
+  useEffect(() => {
+    if (props.selected !== "aggregating") {
+      setSelectedGroup(null);
     }
-  };
-  const clearHeaderFilter = () => {
-    setHeaderName("");
-    setHeaderValue("");
-    setHeaderFilter(undefined);
-  };
+  }, [props.selected]);
 
   return (
     <Paper variant="outlined" className={classes.container}>
       <div className={classes.header}>
-        <Typography color="textPrimary" className={classes.heading}>
+        <Typography color="textPrimary" variant="body2">
           Tasks
         </Typography>
-        <div>
+        <div className={classes.stateFilters}>
           {chips.map((c) => (
             <Chip
               key={c.key}
-              className={classes.chip}
               label={
                 <div>
                   {c.label} <span className={classes.taskcount}>{c.count}</span>
@@ -213,6 +200,16 @@ function TasksTableContainer(props: Props & ReduxProps) {
               onClick={() => history.push(queueDetailsPath(props.queue, c.key))}
             />
           ))}
+          <TaskHeaderFilter
+            key={scope}
+            queue={props.queue}
+            state={props.selected}
+            group={group}
+            value={headerFilter}
+            onChange={(filter) =>
+              setSelection(filter ? { scope, filter } : undefined)
+            }
+          />
         </div>
         <div className={classes.searchbar}>
           <div className={classes.search}>
@@ -243,37 +240,6 @@ function TasksTableContainer(props: Props & ReduxProps) {
           </div>
         </div>
       </div>
-      <form className={classes.headerFilter} onSubmit={applyHeaderFilter}>
-        <TextField
-          id="task-header-name"
-          label="Header name"
-          autoComplete="off"
-          variant="outlined"
-          size="small"
-          value={headerName}
-          onChange={(event) => setHeaderName(event.target.value)}
-        />
-        <TextField
-          id="task-header-value"
-          label="Header value (optional)"
-          autoComplete="off"
-          variant="outlined"
-          size="small"
-          value={headerValue}
-          onChange={(event) => setHeaderValue(event.target.value)}
-        />
-        <Button
-          type="submit"
-          variant="outlined"
-          color="primary"
-          disabled={!headerName || !filterChanged}
-        >
-          Filter by header
-        </Button>
-        {(headerFilter || headerName || headerValue) && (
-          <Button onClick={clearHeaderFilter}>Clear</Button>
-        )}
-      </form>
       <TabPanel value="active" selected={props.selected}>
         <ActiveTasksTable
           headerFilter={headerFilter}
@@ -292,6 +258,8 @@ function TasksTableContainer(props: Props & ReduxProps) {
         <AggregatingTasksTableContainer
           queue={props.queue}
           headerFilter={headerFilter}
+          selectedGroup={selectedGroup}
+          onSelectGroup={setSelectedGroup}
         />
       </TabPanel>
       <TabPanel value="scheduled" selected={props.selected}>

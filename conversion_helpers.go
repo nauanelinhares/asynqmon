@@ -238,13 +238,72 @@ func toTaskInfo(info *asynq.TaskInfo, pf PayloadFormatter, rf ResultFormatter) *
 }
 
 type baseTask struct {
-	ID        string `json:"id"`
-	Type      string `json:"type"`
-	Payload   string `json:"payload"`
-	Queue     string `json:"queue"`
-	MaxRetry  int    `json:"max_retry"`
-	Retried   int    `json:"retried"`
-	LastError string `json:"error_message"`
+	ID            string             `json:"id"`
+	Type          string             `json:"type"`
+	Payload       string             `json:"payload"`
+	Queue         string             `json:"queue"`
+	MaxRetry      int                `json:"max_retry"`
+	Retried       int                `json:"retried"`
+	LastError     string             `json:"error_message"`
+	HeaderSummary *taskHeaderSummary `json:"header_summary,omitempty"`
+}
+
+type taskHeaderPreview struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+type taskHeaderSummary struct {
+	Entries []taskHeaderPreview `json:"entries"`
+	Count   int                 `json:"count"`
+}
+
+func summarizeTaskHeaders(headers map[string]string) *taskHeaderSummary {
+	if len(headers) == 0 {
+		return nil
+	}
+	// Keep the two lexicographically first names without sorting or allocating for every header.
+	var first, second string
+	count := 0
+	for name := range headers {
+		if count == 0 || name < first {
+			first, second = name, first
+		} else if count == 1 || name < second {
+			second = name
+		}
+		count++
+	}
+	preview := func(name string) taskHeaderPreview {
+		return taskHeaderPreview{Name: truncateHeaderPreview(name, 36), Value: truncateHeaderPreview(headers[name], 72)}
+	}
+	entries := []taskHeaderPreview{preview(first)}
+	if count > 1 {
+		entries = append(entries, preview(second))
+	}
+	return &taskHeaderSummary{Entries: entries, Count: count}
+}
+
+func truncateHeaderPreview(value string, limit int) string {
+	for index := range value {
+		if limit == 0 {
+			return value[:index] + "…"
+		}
+		limit--
+	}
+	return value
+}
+
+func toBaseTask(ti *asynq.TaskInfo, pf PayloadFormatter) *baseTask {
+	return &baseTask{
+		ID:            ti.ID,
+		Type:          ti.Type,
+		Payload:       pf.FormatPayload(ti.Type, ti.Payload),
+		Queue:         ti.Queue,
+		MaxRetry:      ti.MaxRetry,
+		Retried:       ti.Retried,
+		LastError:     ti.LastErr,
+		HeaderSummary: summarizeTaskHeaders(ti.Headers),
+	}
 }
 
 type activeTask struct {
@@ -268,15 +327,7 @@ type activeTask struct {
 }
 
 func toActiveTask(ti *asynq.TaskInfo, pf PayloadFormatter) *activeTask {
-	base := &baseTask{
-		ID:        ti.ID,
-		Type:      ti.Type,
-		Payload:   pf.FormatPayload(ti.Type, ti.Payload),
-		Queue:     ti.Queue,
-		MaxRetry:  ti.MaxRetry,
-		Retried:   ti.Retried,
-		LastError: ti.LastErr,
-	}
+	base := toBaseTask(ti, pf)
 	return &activeTask{baseTask: base, IsOrphaned: ti.IsOrphaned}
 }
 
@@ -294,15 +345,7 @@ type pendingTask struct {
 }
 
 func toPendingTask(ti *asynq.TaskInfo, pf PayloadFormatter) *pendingTask {
-	base := &baseTask{
-		ID:        ti.ID,
-		Type:      ti.Type,
-		Payload:   pf.FormatPayload(ti.Type, ti.Payload),
-		Queue:     ti.Queue,
-		MaxRetry:  ti.MaxRetry,
-		Retried:   ti.Retried,
-		LastError: ti.LastErr,
-	}
+	base := toBaseTask(ti, pf)
 	return &pendingTask{
 		baseTask: base,
 	}
@@ -322,15 +365,7 @@ type aggregatingTask struct {
 }
 
 func toAggregatingTask(ti *asynq.TaskInfo, pf PayloadFormatter) *aggregatingTask {
-	base := &baseTask{
-		ID:        ti.ID,
-		Type:      ti.Type,
-		Payload:   pf.FormatPayload(ti.Type, ti.Payload),
-		Queue:     ti.Queue,
-		MaxRetry:  ti.MaxRetry,
-		Retried:   ti.Retried,
-		LastError: ti.LastErr,
-	}
+	base := toBaseTask(ti, pf)
 	return &aggregatingTask{
 		baseTask: base,
 		Group:    ti.Group,
@@ -351,15 +386,7 @@ type scheduledTask struct {
 }
 
 func toScheduledTask(ti *asynq.TaskInfo, pf PayloadFormatter) *scheduledTask {
-	base := &baseTask{
-		ID:        ti.ID,
-		Type:      ti.Type,
-		Payload:   pf.FormatPayload(ti.Type, ti.Payload),
-		Queue:     ti.Queue,
-		MaxRetry:  ti.MaxRetry,
-		Retried:   ti.Retried,
-		LastError: ti.LastErr,
-	}
+	base := toBaseTask(ti, pf)
 	return &scheduledTask{
 		baseTask:      base,
 		NextProcessAt: ti.NextProcessAt,
@@ -380,15 +407,7 @@ type retryTask struct {
 }
 
 func toRetryTask(ti *asynq.TaskInfo, pf PayloadFormatter) *retryTask {
-	base := &baseTask{
-		ID:        ti.ID,
-		Type:      ti.Type,
-		Payload:   pf.FormatPayload(ti.Type, ti.Payload),
-		Queue:     ti.Queue,
-		MaxRetry:  ti.MaxRetry,
-		Retried:   ti.Retried,
-		LastError: ti.LastErr,
-	}
+	base := toBaseTask(ti, pf)
 	return &retryTask{
 		baseTask:      base,
 		NextProcessAt: ti.NextProcessAt,
@@ -409,15 +428,7 @@ type archivedTask struct {
 }
 
 func toArchivedTask(ti *asynq.TaskInfo, pf PayloadFormatter) *archivedTask {
-	base := &baseTask{
-		ID:        ti.ID,
-		Type:      ti.Type,
-		Payload:   pf.FormatPayload(ti.Type, ti.Payload),
-		Queue:     ti.Queue,
-		MaxRetry:  ti.MaxRetry,
-		Retried:   ti.Retried,
-		LastError: ti.LastErr,
-	}
+	base := toBaseTask(ti, pf)
 	return &archivedTask{
 		baseTask:     base,
 		LastFailedAt: ti.LastFailedAt,
@@ -441,15 +452,7 @@ type completedTask struct {
 }
 
 func toCompletedTask(ti *asynq.TaskInfo, pf PayloadFormatter, rf ResultFormatter) *completedTask {
-	base := &baseTask{
-		ID:        ti.ID,
-		Type:      ti.Type,
-		Payload:   pf.FormatPayload(ti.Type, ti.Payload),
-		Queue:     ti.Queue,
-		MaxRetry:  ti.MaxRetry,
-		Retried:   ti.Retried,
-		LastError: ti.LastErr,
-	}
+	base := toBaseTask(ti, pf)
 	return &completedTask{
 		baseTask:    base,
 		CompletedAt: ti.CompletedAt,

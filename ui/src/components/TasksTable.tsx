@@ -317,6 +317,9 @@ export default function TasksTable(props: Props) {
     );
   }
 
+  const columns = props.columns.filter(
+    (column) => !window.READ_ONLY || column.key !== "actions"
+  );
   const rowCount = props.tasks.length;
   const numSelected = selectedIds.length;
   return (
@@ -354,20 +357,15 @@ export default function TasksTable(props: Props) {
                   </IconButton>
                 </TableCell>
               )}
-              {props.columns
-                .filter((col) => {
-                  // Filter out actions column in readonly mode.
-                  return !window.READ_ONLY || col.key !== "actions";
-                })
-                .map((col) => (
-                  <TableCell
-                    key={col.label}
-                    align={col.align}
-                    classes={{ stickyHeader: classes.stickyHeaderCell }}
-                  >
-                    {col.label}
-                  </TableCell>
-                ))}
+              {columns.map((column) => (
+                <TableCell
+                  key={column.key}
+                  align={column.align}
+                  classes={{ stickyHeader: classes.stickyHeaderCell }}
+                >
+                  {column.label}
+                </TableCell>
+              ))}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -406,7 +404,7 @@ export default function TasksTable(props: Props) {
             <TableRow>
               <TablePagination
                 rowsPerPageOptions={rowsPerPageOptions}
-                colSpan={props.columns.length + 1}
+                colSpan={columns.length + (window.READ_ONLY ? 0 : 1)}
                 count={taskCount}
                 rowsPerPage={pageSize}
                 page={page}

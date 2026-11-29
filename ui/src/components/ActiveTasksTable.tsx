@@ -21,6 +21,7 @@ import { taskDetailsPath } from "../paths";
 import { AppState } from "../store";
 import { TableColumn } from "../types/table";
 import { durationBefore, prettifyPayload, timeAgo, uuidPrefix } from "../utils";
+import TaskHeadersCell from "./TaskHeadersCell";
 import SyntaxHighlighter from "./SyntaxHighlighter";
 import TasksTable, { RowProps, useRowStyles } from "./TasksTable";
 
@@ -49,6 +50,7 @@ const columns: TableColumn[] = [
   { key: "id", label: "ID", align: "left" },
   { key: "type", label: "Type", align: "left" },
   { key: "payload", label: "Payload", align: "left" },
+  { key: "headers", label: "Headers", align: "left" },
   { key: "status", label: "Status", align: "left" },
   { key: "start-time", label: "Started", align: "left" },
   { key: "deadline", label: "Deadline", align: "left" },
@@ -114,6 +116,7 @@ function Row(props: RowProps) {
           {prettifyPayload(task.payload)}
         </SyntaxHighlighter>
       </TableCell>
+      <TaskHeadersCell task={task} />
       <TableCell>
         {task.canceling
           ? "Canceling"

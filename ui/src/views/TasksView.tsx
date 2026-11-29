@@ -11,6 +11,7 @@ import { listQueuesAsync } from "../actions/queuesActions";
 import { AppState } from "../store";
 import { QueueDetailsRouteParams } from "../paths";
 import { useQuery } from "../hooks";
+import { TaskState } from "../types/taskState";
 
 function mapStateToProps(state: AppState) {
   return {
@@ -36,7 +37,7 @@ const useStyles = makeStyles((theme) => ({
   },
 }));
 
-const validStatus = [
+const validStatus: readonly string[] = [
   "active",
   "pending",
   "aggregating",
@@ -51,10 +52,10 @@ function TasksView(props: ConnectedProps<typeof connector>) {
   const classes = useStyles();
   const { qname } = useParams<QueueDetailsRouteParams>();
   const query = useQuery();
-  let selected = query.get("status");
-  if (!selected || !validStatus.includes(selected)) {
-    selected = defaultStatus;
-  }
+  const status = query.get("status");
+  const selected = status && validStatus.includes(status)
+    ? (status as TaskState)
+    : defaultStatus;
   const { listQueuesAsync, selectedConnection } = props;
 
   useEffect(() => {

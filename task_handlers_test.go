@@ -1,8 +1,12 @@
 package asynqmon
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,5 +71,74 @@ func TestListTaskPageWithoutHeaderFilter(t *testing.T) {
 	_, count, ok := listTaskPage(w, r, 1000, list)
 	if !ok || count != nil || calls != 1 {
 		t.Fatalf("unfiltered request ok=%v, count=%v, calls=%d", ok, count, calls)
+	}
+}
+
+func TestTaskHeaderOptionsAcrossPages(t *testing.T) {
+	first := make([]*asynq.TaskInfo, taskHeaderSearchBatchSize)
+	for i := range first {
+		first[i] = &asynq.TaskInfo{Headers: map[string]string{"source": "api"}}
+	}
+	first[0] = &asynq.TaskInfo{}
+	second := []*asynq.TaskInfo{
+		{Headers: map[string]string{"source": "api", "tenant": "sample"}},
+		{Headers: map[string]string{"source": "", "late": "sample"}},
+		{Headers: map[string]string{"source": "import"}},
+	}
+	for _, tt := range []struct {
+		body string
+		want []string
+	}{
+		{"{}", []string{"late", "source", "tenant"}},
+		{"{\"name\":\"source\"}", []string{"", "api", "import"}},
+		{"{\"name\":\"source\",\"query\":\"POR\"}", []string{"import"}},
+		{"{\"name\":\"missing\"}", []string{}},
+	} {
+		calls := 0
+		list := func(...asynq.ListOption) ([]*asynq.TaskInfo, error) {
+			calls++
+			if calls == 1 {
+				return first, nil
+			}
+			return second, nil
+		}
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/?header_options=1", strings.NewReader(tt.body))
+		_, _, shouldList := listTaskPage(w, r, len(first)+len(second), list)
+		var result taskHeaderOptions
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil ||
+			shouldList || w.Code != http.StatusOK || calls != 2 ||
+			result.Limited || !slices.Equal(result.Options, tt.want) {
+			t.Fatalf("unexpected discovery response for %s: %+v, status %d, calls %d, decode error %v", tt.body, result, w.Code, calls, err)
+		}
+	}
+}
+
+func TestTaskHeaderOptionsLimit(t *testing.T) {
+	headers := map[string]string{}
+	for i := 0; i <= taskHeaderOptionLimit; i++ {
+		headers[fmt.Sprintf("header-%03d", i)] = ""
+	}
+	calls := 0
+	list := func(...asynq.ListOption) ([]*asynq.TaskInfo, error) {
+		calls++
+		return []*asynq.TaskInfo{{Headers: headers}}, nil
+	}
+	result, err := findTaskHeaderOptions(context.Background(), 1000, list, nil, "")
+	if err != nil || !result.Limited || len(result.Options) != taskHeaderOptionLimit || calls != 1 {
+		t.Fatalf("expected discovery to stop at the option cap, got %d options in %d calls", len(result.Options), calls)
+	}
+}
+
+func TestTaskHeaderSummary(t *testing.T) {
+	if result := summarizeTaskHeaders(nil); result != nil {
+		t.Fatalf("empty headers produced a preview: %+v", result)
+	}
+	longValue := strings.Repeat("á", 80)
+	headers := map[string]string{"z-key": "hidden", "a-key": longValue, "b-key": ""}
+	result := summarizeTaskHeaders(headers)
+	want := []taskHeaderPreview{{Name: "a-key", Value: strings.Repeat("á", 72) + "…"}, {Name: "b-key"}}
+	if result.Count != 3 || !slices.Equal(result.Entries, want) || headers["a-key"] != longValue {
+		t.Fatalf("unexpected bounded header summary: %+v", result)
 	}
 }

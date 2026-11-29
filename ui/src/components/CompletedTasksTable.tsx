@@ -27,6 +27,7 @@ import {
   timeAgo,
   uuidPrefix,
 } from "../utils";
+import TaskHeadersCell from "./TaskHeadersCell";
 import SyntaxHighlighter from "./SyntaxHighlighter";
 import TasksTable, { RowProps, useRowStyles } from "./TasksTable";
 
@@ -65,6 +66,7 @@ const columns: TableColumn[] = [
   { key: "id", label: "ID", align: "left" },
   { key: "type", label: "Type", align: "left" },
   { key: "payload", label: "Payload", align: "left" },
+  { key: "headers", label: "Headers", align: "left" },
   { key: "completed_at", label: "Completed", align: "left" },
   { key: "result", label: "Result", align: "left" },
   { key: "ttl", label: "TTL", align: "left" },
@@ -120,6 +122,7 @@ function Row(props: RowProps) {
           {prettifyPayload(task.payload)}
         </SyntaxHighlighter>
       </TableCell>
+      <TaskHeadersCell task={task} />
       <TableCell>{timeAgo(task.completed_at)}</TableCell>
       <TableCell>
         <SyntaxHighlighter

@@ -58,6 +58,7 @@ export default function GroupSelect(props: Props) {
       }
       options={props.groups}
       getOptionLabel={(option: GroupInfo) => option.group}
+      getOptionSelected={(option, value) => option.group === value.group}
       style={{ width: 300 }}
       renderOption={(option: GroupInfo) => (
         <div className={classes.groupSelectOption}>

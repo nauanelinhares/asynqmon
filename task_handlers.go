@@ -1,10 +1,12 @@
 package asynqmon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -739,10 +741,83 @@ func getPageOptions(r *http.Request) (pageSize, pageNum int) {
 	return pageSize, pageNum
 }
 
-const taskHeaderSearchBatchSize = 100
+const (
+	taskHeaderSearchBatchSize = 100
+	taskHeaderOptionLimit     = 100
+	taskHeaderOptionMaxBytes  = 8 << 10
+	taskHeaderOptionsMaxBytes = 64 << 10
+)
 
-// listTaskPage scans the selected state or group only when a header filter is supplied.
-func listTaskPage(w http.ResponseWriter, r *http.Request, taskCount int, list func(...asynq.ListOption) ([]*asynq.TaskInfo, error)) ([]*asynq.TaskInfo, *int, bool) {
+type taskPageLister func(...asynq.ListOption) ([]*asynq.TaskInfo, error)
+
+// visitTaskPages scans the existing Inspector pages until exhausted or the visitor stops.
+func visitTaskPages(ctx context.Context, taskCount int, list taskPageLister, visit func(*asynq.TaskInfo) bool) error {
+	for offset := 0; offset < taskCount; offset += taskHeaderSearchBatchSize {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		batch, err := list(asynq.PageSize(taskHeaderSearchBatchSize), asynq.Page(offset/taskHeaderSearchBatchSize+1))
+		if err != nil {
+			return err
+		}
+		for _, task := range batch {
+			if !visit(task) {
+				return nil
+			}
+		}
+	}
+	return nil
+}
+
+type taskHeaderOptions struct {
+	Options []string `json:"options"`
+	Limited bool     `json:"limited"`
+}
+
+func findTaskHeaderOptions(ctx context.Context, taskCount int, list taskPageLister, name *string, query string) (taskHeaderOptions, error) {
+	response := taskHeaderOptions{Options: []string{}}
+	seen := make(map[string]struct{})
+	optionBytes := 0
+	query = strings.ToLower(query)
+	add := func(option string) bool {
+		if len(option) > taskHeaderOptionMaxBytes {
+			response.Limited = true
+			return true
+		}
+		if query != "" && !strings.Contains(strings.ToLower(option), query) {
+			return true
+		}
+		if _, exists := seen[option]; exists {
+			return true
+		}
+		if len(seen) == taskHeaderOptionLimit || optionBytes+len(option) > taskHeaderOptionsMaxBytes {
+			response.Limited = true
+			return false
+		}
+		optionBytes += len(option)
+		seen[option] = struct{}{}
+		response.Options = append(response.Options, option)
+		return true
+	}
+	err := visitTaskPages(ctx, taskCount, list, func(task *asynq.TaskInfo) bool {
+		if name != nil {
+			value, exists := task.Headers[*name]
+			return !exists || add(value)
+		}
+		for key := range task.Headers {
+			if !add(key) {
+				return false
+			}
+		}
+		return true
+	})
+	sort.Strings(response.Options)
+	return response, err
+}
+
+// listTaskPage keeps the normal list on a single Inspector page and uses the
+// same scoped list for header filters and on-demand option discovery.
+func listTaskPage(w http.ResponseWriter, r *http.Request, taskCount int, list taskPageLister) ([]*asynq.TaskInfo, *int, bool) {
 	pageSize, pageNum := getPageOptions(r)
 	if r.Method == http.MethodGet {
 		tasks, err := list(asynq.PageSize(pageSize), asynq.Page(pageNum))
@@ -753,46 +828,52 @@ func listTaskPage(w http.ResponseWriter, r *http.Request, taskCount int, list fu
 		return tasks, nil, true
 	}
 
+	var filter struct {
+		Name  *string `json:"name"`
+		Value *string `json:"value"`
+		Query string  `json:"query"`
+	}
+	discover := r.URL.Query().Get("header_options") == "1"
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
+	if err := decoder.Decode(&filter); err != nil || (!discover && filter.Name == nil) {
+		http.Error(w, "Invalid task header search", http.StatusBadRequest)
+		return nil, nil, false
+	}
+
+	if discover {
+		options, err := findTaskHeaderOptions(r.Context(), taskCount, list, filter.Name, filter.Query)
+		if err == nil {
+			writeResponseJSON(w, options)
+		} else if r.Context().Err() == nil {
+			http.Error(w, "Unable to load task header options", http.StatusInternalServerError)
+		}
+		return nil, nil, false
+	}
+
 	if pageSize < 1 {
 		pageSize = 20
 	}
 	if pageNum < 1 {
 		pageNum = 1
 	}
-
-	var filter struct {
-		Name  string  `json:"name"`
-		Value *string `json:"value"`
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	if err := decoder.Decode(&filter); err != nil || filter.Name == "" {
-		http.Error(w, "A valid header name is required", http.StatusBadRequest)
-		return nil, nil, false
-	}
-
-	const batchSize = taskHeaderSearchBatchSize
 	var matches []*asynq.TaskInfo
 	matchCount := 0
-	for offset := 0; offset < taskCount; offset += batchSize {
-		if r.Context().Err() != nil {
-			return nil, nil, false
+	err := visitTaskPages(r.Context(), taskCount, list, func(task *asynq.TaskInfo) bool {
+		value, exists := task.Headers[*filter.Name]
+		if !exists || (filter.Value != nil && *filter.Value != value) {
+			return true
 		}
-		batch, err := list(asynq.PageSize(batchSize), asynq.Page(offset/batchSize+1))
-		if err != nil {
+		if matchCount/pageSize == pageNum-1 {
+			matches = append(matches, task)
+		}
+		matchCount++
+		return true
+	})
+	if err != nil {
+		if r.Context().Err() == nil {
 			http.Error(w, "Unable to search tasks", http.StatusInternalServerError)
-			return nil, nil, false
 		}
-		for _, task := range batch {
-			value, exists := task.Headers[filter.Name]
-			if !exists || (filter.Value != nil && *filter.Value != value) {
-				continue
-			}
-			// Select the result page after filtering each Redis batch.
-			if matchCount/pageSize == pageNum-1 {
-				matches = append(matches, task)
-			}
-			matchCount++
-		}
+		return nil, nil, false
 	}
 	return matches, &matchCount, true
 }

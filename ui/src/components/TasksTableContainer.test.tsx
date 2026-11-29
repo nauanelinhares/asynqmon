@@ -1,78 +1,152 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
-import { ListTasksResponse, TaskInfo, listPendingTasks } from "../api";
+import {
+  ListTasksResponse,
+  TaskHeaderOptions,
+  TaskInfo,
+  listPendingTasks,
+  listScheduledTasks,
+  listTaskHeaderOptions,
+} from "../api";
 import store from "../store";
 import TasksTableContainer from "./TasksTableContainer";
 
 jest.mock("../api", () => ({
   ...jest.requireActual("../api"),
   listPendingTasks: jest.fn(),
+  listScheduledTasks: jest.fn(),
+  listTaskHeaderOptions: jest.fn(),
 }));
 
 jest.mock("./SyntaxHighlighter", () => () => null);
 
-test("applies a header filter, shows the matching count, and clears it", async () => {
-  const queue = "test-queue";
-  const stats = { queue, pending: 25 };
-  const match = { id: "matching-task", type: "resize-image", queue };
-  const other = { id: "other-task", type: "send-notification", queue };
-  const response = (
-    tasks: Pick<TaskInfo, "id" | "queue" | "type">[],
-    matchCount?: number
-  ) => ({ tasks, stats, match_count: matchCount } as ListTasksResponse);
-  const list = listPendingTasks as jest.MockedFunction<typeof listPendingTasks>;
-  list
-    .mockResolvedValueOnce(response([match, other]))
-    .mockResolvedValueOnce(response([match], 1))
-    .mockResolvedValueOnce(response([], 0))
-    .mockResolvedValueOnce(response([match, other]));
+const queue = "test-queue";
+const stats = { queue, pending: 25, scheduled: 1 };
+const match = {
+  id: "matching-task",
+  type: "resize-image",
+  queue,
+  header_summary: {
+    entries: [{ name: "source", value: "import" }],
+    count: 2,
+  },
+};
+const other = { id: "other-task", type: "send-notification", queue };
+const response = (
+  tasks: Pick<TaskInfo, "id" | "queue" | "type" | "header_summary">[],
+  matchCount?: number
+) => ({ tasks, stats, match_count: matchCount } as ListTasksResponse);
 
-  render(
+function table(state: "pending" | "scheduled") {
+  return (
     <Provider store={store}>
       <MemoryRouter>
-        <TasksTableContainer queue={queue} selected="pending" />
+        <TasksTableContainer queue={queue} selected={state} />
       </MemoryRouter>
     </Provider>
   );
+}
 
+const list = listPendingTasks as jest.MockedFunction<typeof listPendingTasks>;
+const facets = listTaskHeaderOptions as jest.MockedFunction<typeof listTaskHeaderOptions>;
+
+beforeEach(() => {
+  window.ROOT_PATH = "";
+  list.mockReset();
+  facets.mockReset();
+});
+
+function openDropdown(label: string) {
+  fireEvent.keyDown(screen.getByLabelText(label), { key: "ArrowDown" });
+}
+
+test("shows bounded header previews and loads scoped dropdowns on demand", async () => {
+  list.mockImplementation(async (_, options) => {
+    if (options?.headerFilter?.value === "") {
+      return response([], 0);
+    }
+    if (options?.headerFilter?.value === "import") {
+      return response([match], 1);
+    }
+    if (options?.headerFilter) {
+      return response([match, other], 2);
+    }
+    return response([match, other]);
+  });
+  facets.mockImplementation(async (_queue, _state, _group, name) => ({
+    options: name === undefined ? ["source"] : ["", "import"],
+    limited: false,
+  }));
+
+  render(table("pending"));
   expect(await screen.findByText("send-notification")).toBeVisible();
-  const name = screen.getByRole("textbox", { name: "Header name" });
-  const value = screen.getByRole("textbox", { name: "Header value (optional)" });
-  const apply = screen.getByRole("button", { name: "Filter by header" });
+  expect(screen.getByText("No headers")).toBeVisible();
+  expect(screen.getByText("+1 more")).toBeVisible();
+  expect(screen.getByRole("link", { name: "View full headers for task matching-task" }))
+    .toHaveAttribute("href", "/queues/test-queue/tasks/matching-task");
+  expect(facets).not.toHaveBeenCalled();
 
-  fireEvent.change(name, { target: { value: "fixture" } });
-  fireEvent.change(value, { target: { value: "example" } });
-  userEvent.click(apply);
+  userEvent.click(screen.getByRole("button", { name: "Headers" }));
+  expect(facets).not.toHaveBeenCalled();
+  openDropdown("Header name");
+  userEvent.click(await screen.findByRole("option", { name: "source" }));
+  expect(await screen.findByText("1-2 of 2")).toBeVisible();
+  expect(facets).toHaveBeenCalledWith(queue, "pending", undefined, undefined, "", expect.anything());
 
+  openDropdown("Header value");
+  expect(await screen.findByRole("option", { name: "(empty value)" })).toBeVisible();
+  userEvent.click(screen.getByRole("option", { name: "import" }));
   expect(await screen.findByText("1-1 of 1")).toBeVisible();
-  expect(screen.getByText("resize-image")).toBeVisible();
   expect(screen.queryByText("send-notification")).not.toBeInTheDocument();
-  expect(list).toHaveBeenLastCalledWith(
-    queue,
-    expect.objectContaining({
-      page: 1,
-      headerFilter: { name: "fixture", value: "example" },
-    })
-  );
+  expect(facets).toHaveBeenLastCalledWith(queue, "pending", undefined, "source", "", expect.anything());
+  expect(list).toHaveBeenLastCalledWith(queue, expect.objectContaining({
+    page: 1,
+    headerFilter: { name: "source", value: "import" },
+  }));
 
-  fireEvent.change(value, { target: { value: "" } });
-  userEvent.click(apply);
-  expect(
-    await screen.findByText("No tasks match the header filter.")
-  ).toBeVisible();
-  expect(list).toHaveBeenLastCalledWith(
-    queue,
-    expect.objectContaining({ headerFilter: { name: "fixture" } })
-  );
+  openDropdown("Header value");
+  userEvent.click(await screen.findByRole("option", { name: "(empty value)" }));
+  expect(await screen.findByText("No tasks match the header filter.")).toBeVisible();
+  expect(list).toHaveBeenLastCalledWith(queue, expect.objectContaining({
+    headerFilter: { name: "source", value: "" },
+  }));
 
-  userEvent.click(screen.getByRole("button", { name: "Clear" }));
+  openDropdown("Header value");
+  userEvent.click(await screen.findByRole("option", { name: "Any value" }));
+  expect(await screen.findByText("1-2 of 2")).toBeVisible();
+
+  userEvent.click(screen.getByRole("button", { name: "Clear filter" }));
   expect(await screen.findByText("send-notification")).toBeVisible();
-  expect(name).toHaveValue("");
-  expect(value).toHaveValue("");
-  expect(list).toHaveBeenLastCalledWith(
-    queue,
-    expect.objectContaining({ page: 1, headerFilter: undefined })
+  expect(list).toHaveBeenLastCalledWith(queue, expect.objectContaining({
+    page: 1,
+    headerFilter: undefined,
+  }));
+}, 15000);
+
+test("discards a delayed options response when the task state changes", async () => {
+  list.mockResolvedValue(response([match]));
+  (listScheduledTasks as jest.Mock).mockResolvedValue(response([other]));
+  let resolvePending!: (options: TaskHeaderOptions) => void;
+  facets.mockImplementation(async (_, state) =>
+    state === "pending"
+      ? new Promise<TaskHeaderOptions>((resolve) => { resolvePending = resolve; })
+      : { options: ["schedule-only"], limited: false }
   );
+
+  const { rerender } = render(table("pending"));
+  await screen.findByText("resize-image");
+  userEvent.click(screen.getByRole("button", { name: "Headers" }));
+  openDropdown("Header name");
+  await waitFor(() => expect(facets).toHaveBeenCalledTimes(1));
+
+  rerender(table("scheduled"));
+  await screen.findByText("send-notification");
+  userEvent.click(screen.getByRole("button", { name: "Headers" }));
+  openDropdown("Header name");
+  expect(await screen.findByRole("option", { name: "schedule-only" })).toBeVisible();
+
+  await act(async () => resolvePending({ options: ["old-pending"], limited: false }));
+  expect(screen.queryByRole("option", { name: "old-pending" })).not.toBeInTheDocument();
 });
