@@ -38,10 +38,10 @@ func listTasksWithQueueInfo(
 	}()
 
 	tasks, err := listTasks(qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
-	result := <-stats
 	if err != nil {
 		return nil, nil, err
 	}
+	result := <-stats
 	return tasks, result.info, result.err
 }
 

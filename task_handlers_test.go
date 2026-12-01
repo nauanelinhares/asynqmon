@@ -12,6 +12,41 @@ import (
 	"github.com/hibiken/asynq"
 )
 
+func TestListTasksWithQueueInfoReturnsListingErrorBeforeStats(t *testing.T) {
+	listErr := errors.New("task listing failed")
+	statsStarted := make(chan struct{})
+	releaseStats := make(chan struct{})
+	defer close(releaseStats)
+
+	listTasks := func(string, ...asynq.ListOption) ([]*asynq.TaskInfo, error) {
+		select {
+		case <-statsStarted:
+		case <-releaseStats:
+		}
+		return nil, listErr
+	}
+	getQueueInfo := func(string) (*asynq.QueueInfo, error) {
+		close(statsStarted)
+		<-releaseStats
+		return &asynq.QueueInfo{}, nil
+	}
+
+	result := make(chan error, 1)
+	go func() {
+		_, _, err := listTasksWithQueueInfo("test", 10, 1, listTasks, getQueueInfo)
+		result <- err
+	}()
+
+	select {
+	case err := <-result:
+		if err != listErr {
+			t.Fatalf("error = %v, want %v", err, listErr)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("listTasksWithQueueInfo did not return while GetQueueInfo was blocked")
+	}
+}
+
 type activeTasksInspectorStub struct {
 	tasks       []*asynq.TaskInfo
 	info        *asynq.QueueInfo
