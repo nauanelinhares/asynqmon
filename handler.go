@@ -187,7 +187,9 @@ func muxRouter(opts Options, reg *connectionRegistry, snapshots *queueSnapshotCa
 	api.HandleFunc("/queue_stats", adaptInspector(newListQueueStatsHandlerFunc)).Methods("GET")
 
 	// Task endpoints.
-	api.HandleFunc("/queues/{qname}/active_tasks", adaptInspectorPayload(newListActiveTasksHandlerFunc, payloadFmt)).Methods("GET")
+	api.HandleFunc("/queues/{qname}/active_tasks", adaptInspector(func(inspector *asynq.Inspector) http.HandlerFunc {
+		return newListActiveTasksHandlerFunc(inspector, payloadFmt)
+	})).Methods("GET")
 	api.HandleFunc("/queues/{qname}/active_tasks/{task_id}:cancel", adaptInspector(newCancelActiveTaskHandlerFunc)).Methods("POST")
 	api.HandleFunc("/queues/{qname}/active_tasks:cancel_all", adaptInspector(newCancelAllActiveTasksHandlerFunc)).Methods("POST")
 	api.HandleFunc("/queues/{qname}/active_tasks:batch_cancel", adaptInspector(newBatchCancelActiveTasksHandlerFunc)).Methods("POST")

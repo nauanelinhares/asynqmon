@@ -19,45 +19,76 @@ import (
 //   - http.Handler(s) for task related endpoints
 // ****************************************************************************
 
+// listTasksWithQueueInfo overlaps the independent Redis reads. If both fail,
+// the task listing error takes precedence as it did with sequential reads.
+func listTasksWithQueueInfo(
+	qname string,
+	pageSize, pageNum int,
+	listTasks func(string, ...asynq.ListOption) ([]*asynq.TaskInfo, error),
+	getQueueInfo func(string) (*asynq.QueueInfo, error),
+) ([]*asynq.TaskInfo, *asynq.QueueInfo, error) {
+	type queueInfoResult struct {
+		info *asynq.QueueInfo
+		err  error
+	}
+	stats := make(chan queueInfoResult, 1)
+	go func() {
+		info, err := getQueueInfo(qname)
+		stats <- queueInfoResult{info: info, err: err}
+	}()
+
+	tasks, err := listTasks(qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
+	result := <-stats
+	if err != nil {
+		return nil, nil, err
+	}
+	return tasks, result.info, result.err
+}
+
+type activeTasksInspector interface {
+	ListActiveTasks(string, ...asynq.ListOption) ([]*asynq.TaskInfo, error)
+	GetQueueInfo(string) (*asynq.QueueInfo, error)
+	Servers() ([]*asynq.ServerInfo, error)
+}
+
 type listActiveTasksResponse struct {
 	Tasks []*activeTask       `json:"tasks"`
 	Stats *queueStateSnapshot `json:"stats"`
 }
 
-func newListActiveTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormatter) http.HandlerFunc {
+func newListActiveTasksHandlerFunc(inspector activeTasksInspector, pf PayloadFormatter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		vars := mux.Vars(r)
 		qname := vars["qname"]
 		pageSize, pageNum := getPageOptions(r)
 
-		tasks, err := inspector.ListActiveTasks(
-			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
+		tasks, qinfo, err := listTasksWithQueueInfo(
+			qname, pageSize, pageNum, inspector.ListActiveTasks, inspector.GetQueueInfo)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		qinfo, err := inspector.GetQueueInfo(qname)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		servers, err := inspector.Servers()
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		// m maps taskID to workerInfo.
-		m := make(map[string]*asynq.WorkerInfo)
-		for _, srv := range servers {
-			for _, w := range srv.ActiveWorkers {
-				if w.Queue == qname {
-					m[w.TaskID] = w
+
+		// Workers supply timestamps only for tasks on the returned page.
+		var workersByTaskID map[string]*asynq.WorkerInfo
+		if len(tasks) > 0 {
+			servers, err := inspector.Servers()
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			workersByTaskID = make(map[string]*asynq.WorkerInfo)
+			for _, srv := range servers {
+				for _, worker := range srv.ActiveWorkers {
+					if worker.Queue == qname {
+						workersByTaskID[worker.TaskID] = worker
+					}
 				}
 			}
 		}
 		activeTasks := toActiveTasks(tasks, pf)
 		for _, t := range activeTasks {
-			workerInfo, ok := m[t.ID]
+			workerInfo, ok := workersByTaskID[t.ID]
 			if ok {
 				t.Started = workerInfo.Started.Format(time.RFC3339)
 				t.Deadline = workerInfo.Deadline.Format(time.RFC3339)
@@ -156,27 +187,10 @@ func newListPendingTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormat
 		qname := vars["qname"]
 		pageSize, pageNum := getPageOptions(r)
 
-		// Both Inspector calls read from Redis independently. Overlap their
-		// round trips and keep the live queue snapshot in the response.
-		type queueInfoResult struct {
-			info *asynq.QueueInfo
-			err  error
-		}
-		stats := make(chan queueInfoResult, 1)
-		go func() {
-			info, err := inspector.GetQueueInfo(qname)
-			stats <- queueInfoResult{info: info, err: err}
-		}()
-
-		tasks, err := inspector.ListPendingTasks(
-			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
-		result := <-stats
+		tasks, qinfo, err := listTasksWithQueueInfo(
+			qname, pageSize, pageNum, inspector.ListPendingTasks, inspector.GetQueueInfo)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if result.err != nil {
-			http.Error(w, result.err.Error(), http.StatusInternalServerError)
 			return
 		}
 		payload := make(map[string]interface{})
@@ -186,7 +200,7 @@ func newListPendingTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormat
 		} else {
 			payload["tasks"] = toPendingTasks(tasks, pf)
 		}
-		payload["stats"] = toQueueStateSnapshot(result.info)
+		payload["stats"] = toQueueStateSnapshot(qinfo)
 		writeResponseJSON(w, payload)
 	}
 }
@@ -196,13 +210,9 @@ func newListScheduledTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadForm
 		vars := mux.Vars(r)
 		qname := vars["qname"]
 		pageSize, pageNum := getPageOptions(r)
-		tasks, err := inspector.ListScheduledTasks(
-			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		qinfo, err := inspector.GetQueueInfo(qname)
+
+		tasks, qinfo, err := listTasksWithQueueInfo(
+			qname, pageSize, pageNum, inspector.ListScheduledTasks, inspector.GetQueueInfo)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -224,13 +234,9 @@ func newListRetryTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormatte
 		vars := mux.Vars(r)
 		qname := vars["qname"]
 		pageSize, pageNum := getPageOptions(r)
-		tasks, err := inspector.ListRetryTasks(
-			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		qinfo, err := inspector.GetQueueInfo(qname)
+
+		tasks, qinfo, err := listTasksWithQueueInfo(
+			qname, pageSize, pageNum, inspector.ListRetryTasks, inspector.GetQueueInfo)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -252,13 +258,9 @@ func newListArchivedTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadForma
 		vars := mux.Vars(r)
 		qname := vars["qname"]
 		pageSize, pageNum := getPageOptions(r)
-		tasks, err := inspector.ListArchivedTasks(
-			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		qinfo, err := inspector.GetQueueInfo(qname)
+
+		tasks, qinfo, err := listTasksWithQueueInfo(
+			qname, pageSize, pageNum, inspector.ListArchivedTasks, inspector.GetQueueInfo)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -280,12 +282,9 @@ func newListCompletedTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadForm
 		vars := mux.Vars(r)
 		qname := vars["qname"]
 		pageSize, pageNum := getPageOptions(r)
-		tasks, err := inspector.ListCompletedTasks(qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		qinfo, err := inspector.GetQueueInfo(qname)
+
+		tasks, qinfo, err := listTasksWithQueueInfo(
+			qname, pageSize, pageNum, inspector.ListCompletedTasks, inspector.GetQueueInfo)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
