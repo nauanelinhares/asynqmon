@@ -3,18 +3,22 @@ import { useSelector } from "react-redux";
 import { useLocation } from "react-router-dom";
 import { AppState } from "../store";
 
-// usePolling repeatedly calls doFn with a fix time delay specified
-// by interval (in millisecond). Re-runs immediately when the selected
-// Redis connection changes.
-export function usePolling(doFn: () => void, interval: number) {
+// usePolling runs doFn immediately and then every interval seconds.
+// The signal marks results invalid when the polling effect is replaced.
+export function usePolling(doFn: (signal: AbortSignal) => void, interval: number) {
   const selectedConnection = useSelector(
     (state: AppState) => state.connections.selected
   );
 
   useEffect(() => {
-    doFn();
-    const id = setInterval(doFn, interval * 1000);
-    return () => clearInterval(id);
+    const controller = new AbortController();
+    const run = () => doFn(controller.signal);
+    run();
+    const id = setInterval(run, interval * 1000);
+    return () => {
+      clearInterval(id);
+      controller.abort();
+    };
   }, [interval, doFn, selectedConnection]);
 }
 
