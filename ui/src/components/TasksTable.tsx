@@ -59,7 +59,7 @@ interface Props {
   columns: TableColumn[];
 
   // actions
-  listTasks: (qname: string, pgn: PaginationOptions) => void;
+  listTasks: (qname: string, pgn: PaginationOptions, signal?: AbortSignal) => void;
   batchDeleteTasks?: (qname: string, taskIds: string[]) => Promise<void>;
   batchRunTasks?: (qname: string, taskIds: string[]) => Promise<void>;
   batchArchiveTasks?: (qname: string, taskIds: string[]) => Promise<void>;
@@ -220,9 +220,9 @@ export default function TasksTable(props: Props) {
     });
   }
 
-  const fetchData = useCallback(() => {
+  const fetchData = useCallback((signal: AbortSignal) => {
     const pageOpts = { page: page + 1, size: pageSize };
-    listTasks(queue, pageOpts);
+    listTasks(queue, pageOpts, signal);
   }, [page, pageSize, queue, listTasks]);
 
   usePolling(fetchData, pollInterval);

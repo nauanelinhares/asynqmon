@@ -1475,18 +1475,25 @@ export function listActiveTasksAsync(
 
 export function listPendingTasksAsync(
   qname: string,
-  pageOpts?: PaginationOptions
+  pageOpts?: PaginationOptions,
+  signal?: AbortSignal
 ) {
   return async (dispatch: Dispatch<TasksActionTypes>) => {
     dispatch({ type: LIST_PENDING_TASKS_BEGIN, queue: qname });
     try {
       const response = await listPendingTasks(qname, pageOpts);
+      if (signal?.aborted) {
+        return;
+      }
       dispatch({
         type: LIST_PENDING_TASKS_SUCCESS,
         queue: qname,
         payload: response,
       });
     } catch (error) {
+      if (signal?.aborted) {
+        return;
+      }
       console.error(
         "listPendingTasksAsync: ",
         toErrorStringWithHttpStatus(error)

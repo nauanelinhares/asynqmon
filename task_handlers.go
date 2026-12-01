@@ -155,15 +155,28 @@ func newListPendingTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormat
 		vars := mux.Vars(r)
 		qname := vars["qname"]
 		pageSize, pageNum := getPageOptions(r)
+
+		// Both Inspector calls read from Redis independently. Overlap their
+		// round trips and keep the live queue snapshot in the response.
+		type queueInfoResult struct {
+			info *asynq.QueueInfo
+			err  error
+		}
+		stats := make(chan queueInfoResult, 1)
+		go func() {
+			info, err := inspector.GetQueueInfo(qname)
+			stats <- queueInfoResult{info: info, err: err}
+		}()
+
 		tasks, err := inspector.ListPendingTasks(
 			qname, asynq.PageSize(pageSize), asynq.Page(pageNum))
+		result := <-stats
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		qinfo, err := inspector.GetQueueInfo(qname)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if result.err != nil {
+			http.Error(w, result.err.Error(), http.StatusInternalServerError)
 			return
 		}
 		payload := make(map[string]interface{})
@@ -173,7 +186,7 @@ func newListPendingTasksHandlerFunc(inspector *asynq.Inspector, pf PayloadFormat
 		} else {
 			payload["tasks"] = toPendingTasks(tasks, pf)
 		}
-		payload["stats"] = toQueueStateSnapshot(qinfo)
+		payload["stats"] = toQueueStateSnapshot(result.info)
 		writeResponseJSON(w, payload)
 	}
 }
